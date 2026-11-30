@@ -1,5 +1,7 @@
+import { Suspense } from "react";
 import { Geist_Mono, Inter, Playfair_Display } from "next/font/google";
 import CacheRegistrar from "@/components/pwa/CacheRegistrar";
+import RouteTransitionLoader from "@/components/ui/RouteTransitionLoader";
 import "./globals.css";
 
 const inter = Inter({
@@ -36,6 +38,9 @@ export default function RootLayout({ children }) {
     >
       <body className="min-h-full flex flex-col bg-white text-[#2C3325] font-sans">
         <CacheRegistrar />
+        <Suspense fallback={null}>
+          <RouteTransitionLoader />
+        </Suspense>
         {children}
       </body>
     </html>

@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   compress: true,
+  devIndicators: false,
   reactCompiler: true,
   images: {
     formats: ["image/avif", "image/webp"],

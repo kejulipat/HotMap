@@ -2,6 +2,7 @@
 
 import { revalidatePath, revalidateTag } from "next/cache";
 import { requireRole } from "@/lib/auth";
+import { sanitizeBeritaHtml, stripHtmlToText } from "@/lib/html-sanitizer";
 import { PUBLIC_DATA_CACHE_TAG } from "@/lib/public-cache";
 import { invalidateHotmapCache } from "@/lib/server-cache";
 import {
@@ -28,7 +29,8 @@ function validateBeritaFields(formData) {
   const judul = String(formData.get("judul") ?? "").trim();
   const slugInput = String(formData.get("slug") ?? "").trim();
   const ringkasan = String(formData.get("ringkasan") ?? "").trim();
-  const isi = String(formData.get("isi") ?? "").trim();
+  const rawIsi = String(formData.get("isi") ?? "").trim();
+  const sanitizedIsi = sanitizeBeritaHtml(rawIsi);
   const kategori = String(formData.get("kategori") ?? "informasi")
     .toLowerCase()
     .trim();
@@ -39,7 +41,7 @@ function validateBeritaFields(formData) {
   if (judul.length < 3) {
     return { error: "Judul berita minimal 3 karakter." };
   }
-  if (isi.length < 10) {
+  if (stripHtmlToText(sanitizedIsi).length < 10) {
     return { error: "Isi berita minimal 10 karakter." };
   }
   if (!ALLOWED_CATEGORIES.includes(kategori)) {
@@ -53,7 +55,7 @@ function validateBeritaFields(formData) {
     judul,
     slugInput,
     ringkasan: ringkasan || null,
-    isi,
+    isi: sanitizedIsi,
     kategori,
     status,
   };

@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# generated self-hosted TinyMCE assets (copied via postinstall script)
+/public/tinymce

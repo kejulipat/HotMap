@@ -13,8 +13,10 @@ import {
   writeBrowserCache,
 } from "@/lib/client-cache";
 import {
+  VERIFIED_MAP_STATUSES,
   formatCoordinates,
   isValidCoordinatePair,
+  isVerifiedMapStatus,
 } from "@/lib/gis";
 import { STATUS_META, formatDate } from "@/lib/normalizers";
 
@@ -48,6 +50,19 @@ const ROLE_PORTAL_HREF = {
 };
 
 const LANDING_BASEMAPS = ["osm", "satellite"];
+
+const HERO_EMBERS = [
+  { x: "7%", size: "6px", duration: "6.4s", delay: "-1.1s", drift: "26px", opacity: "0.86" },
+  { x: "16%", size: "4px", duration: "7.8s", delay: "-3.6s", drift: "-18px", opacity: "0.74" },
+  { x: "26%", size: "7px", duration: "5.9s", delay: "-2.2s", drift: "22px", opacity: "0.88" },
+  { x: "37%", size: "5px", duration: "7.1s", delay: "-4.8s", drift: "-24px", opacity: "0.78" },
+  { x: "48%", size: "6px", duration: "6.6s", delay: "-0.7s", drift: "20px", opacity: "0.82" },
+  { x: "58%", size: "4px", duration: "8.2s", delay: "-5.1s", drift: "-16px", opacity: "0.72" },
+  { x: "69%", size: "7px", duration: "6.2s", delay: "-2.9s", drift: "28px", opacity: "0.85" },
+  { x: "78%", size: "5px", duration: "7.4s", delay: "-1.6s", drift: "-22px", opacity: "0.78" },
+  { x: "88%", size: "6px", duration: "6.0s", delay: "-4.1s", drift: "18px", opacity: "0.84" },
+  { x: "95%", size: "4px", duration: "7.6s", delay: "-2.4s", drift: "-20px", opacity: "0.74" },
+];
 
 export default function LandingExplorer({
   initialLaporan = [],
@@ -157,7 +172,7 @@ export default function LandingExplorer({
         : Math.max(0, Math.min(maxScroll, secTop - navOffset));
 
     activeSectionIdxRef.current = clampedIdx;
-    if (clampedIdx >= 2) {
+    if (clampedIdx >= 1) {
       setShouldMountMap(true);
     }
 
@@ -351,16 +366,22 @@ export default function LandingExplorer({
     return map;
   }, [effectiveWilayah]);
 
+  const verifiedLaporan = useMemo(
+    () =>
+      effectiveLaporan.filter((item) => isVerifiedMapStatus(item.statusKey)),
+    [effectiveLaporan]
+  );
+
   const wilayahOptions = useMemo(() => {
     const set = new Set(effectiveWilayah.map((w) => w.nama).filter(Boolean));
-    for (const item of effectiveLaporan) {
+    for (const item of verifiedLaporan) {
       if (item.wilayah) set.add(item.wilayah);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [effectiveWilayah, effectiveLaporan]);
+  }, [effectiveWilayah, verifiedLaporan]);
 
   const filteredLaporan = useMemo(() => {
-    return effectiveLaporan.filter((item) => {
+    return verifiedLaporan.filter((item) => {
       if (
         appliedFilters.wilayah !== "semua" &&
         item.wilayah !== appliedFilters.wilayah
@@ -389,23 +410,21 @@ export default function LandingExplorer({
       }
       return true;
     });
-  }, [effectiveLaporan, appliedFilters]);
+  }, [verifiedLaporan, appliedFilters]);
 
   const showcaseItems = useMemo(() => {
     const priority = {
       ditangani: 0,
       selesai: 1,
       terverifikasi: 2,
-      menunggu_verifikasi: 3,
-      ditolak: 4,
     };
-    return [...effectiveLaporan]
+    return [...verifiedLaporan]
       .sort(
         (a, b) =>
           (priority[a.statusKey] ?? 9) - (priority[b.statusKey] ?? 9)
       )
       .slice(0, 3);
-  }, [effectiveLaporan]);
+  }, [verifiedLaporan]);
 
   const hasActiveFilter =
     appliedFilters.wilayah !== "semua" ||
@@ -416,7 +435,7 @@ export default function LandingExplorer({
   function scrollToMapSection() {
     setShouldMountMap(true);
     if (typeof window !== "undefined" && window.innerWidth >= 1024) {
-      jumpToDesktopSection(2);
+      jumpToDesktopSection(1);
       return;
     }
     if (typeof document === "undefined") return;
@@ -572,10 +591,27 @@ export default function LandingExplorer({
           />
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-linear-to-b from-[#1A2413]/55 via-transparent to-[#1A2413]/50"
+            className="absolute inset-0 bg-linear-to-b from-[#1A2413]/55 via-transparent to-[#1A2413]/55"
           />
+          <div aria-hidden="true" className="hm-fire-glow-overlay" />
+          <div aria-hidden="true" className="hm-ember-layer">
+            {HERO_EMBERS.map((ember, idx) => (
+              <span
+                key={idx}
+                className="hm-ember-dot"
+                style={{
+                  "--ember-x": ember.x,
+                  "--ember-size": ember.size,
+                  "--ember-duration": ember.duration,
+                  "--ember-delay": ember.delay,
+                  "--ember-drift": ember.drift,
+                  "--ember-opacity": ember.opacity,
+                }}
+              />
+            ))}
+          </div>
 
-          <div className="relative w-full mx-auto max-w-300 px-4 sm:px-6 py-12 lg:py-16">
+          <div className="relative z-10 w-full mx-auto max-w-300 px-4 sm:px-6 py-12 lg:py-16">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
               {/* Kolom Kiri: Headline Serif + Subjudul + CTA Pil */}
               <div className="lg:col-span-7 space-y-5">
@@ -658,12 +694,16 @@ export default function LandingExplorer({
                         onChange={(e) => setDraftStatus(e.target.value)}
                         className="w-full rounded-sm border border-[#8A947D] bg-white px-3 py-2.5 text-[14px] text-[#2C3325] focus:border-[#557029] focus:outline-none"
                       >
-                        <option value="semua">Semua status</option>
-                        {Object.entries(STATUS_META).map(([key, meta]) => (
-                          <option key={key} value={key}>
-                            {meta.label}
-                          </option>
-                        ))}
+                        <option value="semua">Semua status terverifikasi</option>
+                        {VERIFIED_MAP_STATUSES.map((key) => {
+                          const meta = STATUS_META[key];
+                          if (!meta) return null;
+                          return (
+                            <option key={key} value={key}>
+                              {meta.label}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
 
@@ -726,7 +766,83 @@ export default function LandingExplorer({
           </div>
         </section>
 
-        {/* 2. FEATURE STRIP (4 Sekat Full-Bleed Sama Lebar dengan Foto Latar Hover Pop-Up & Cerah) */}
+        {/* 2. PETA SEBARAN RINGKAS (Switch Basemap + Reset Peta Indonesia di Pojok Kanan, Panduan & Tombol di Bawah Peta) */}
+        <section
+          id="peta-sebaran"
+          data-snap-section
+          ref={mapSectionRef}
+          className="w-full bg-white py-16 lg:py-8 lg:min-h-[calc(100dvh-72px)] flex items-center scroll-mt-18 border-b border-[#DCE0D5]"
+        >
+          <div className="w-full mx-auto max-w-300 px-4 sm:px-6 space-y-5">
+            {hasQueryError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[#E5B8A7] bg-[#FDF2EA] px-4 py-3 text-sm text-[#9B3417]"
+              >
+                {cachedFallback
+                  ? "Menampilkan data tersimpan lokal sementara koneksi database dipulihkan."
+                  : "Sebagian data gagal dimuat dari database. Silakan muat ulang halaman beberapa saat lagi."}
+              </div>
+            )}
+
+            <RevealOnScroll>
+              <div className="text-center max-w-2xl mx-auto space-y-2">
+                <h2 className="font-serif text-[30px] font-bold text-[#2C3325] leading-tight">
+                  Peta Sebaran Laporan Karhutla
+                </h2>
+                <p className="text-[14px] text-[#6B7263]">
+                  Menampilkan <strong>{filteredLaporan.length}</strong> laporan terverifikasi &bull;{" "}
+                  {appliedFilters.wilayah === "semua"
+                    ? "Seluruh wilayah Indonesia"
+                    : appliedFilters.wilayah}
+                </p>
+              </div>
+            </RevealOnScroll>
+
+            {shouldMountMap ? (
+              <HotmapMap
+                laporan={filteredLaporan}
+                focusTarget={focusTarget}
+                allowedBasemaps={LANDING_BASEMAPS}
+                showActionControls={false}
+                scrollWheelZoom={false}
+                heightClass="h-95 sm:h-105 lg:h-[min(54dvh,450px)]"
+              />
+            ) : (
+              <div className="h-95 sm:h-105 lg:h-[min(54dvh,450px)] w-full rounded-xl border border-[#DCE0D5] bg-[#EEF2E4] flex flex-col items-center justify-center gap-2 text-xs font-medium text-[#6B7263]">
+                <span>Peta interaktif akan dimuat otomatis saat area ini terlihat...</span>
+              </div>
+            )}
+
+            {/* Panduan Klik Marker & Tombol Buka Peta Lengkap di Bawah Peta */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#6B7263]">
+                <span>Klik titik marker pada peta untuk melihat informasi ringkas kejadian.</span>
+                {hasActiveFilter && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilter}
+                    className="font-semibold text-[#557029] hover:underline cursor-pointer"
+                  >
+                    (Reset filter)
+                  </button>
+                )}
+              </div>
+
+              <Link
+                href="/peta"
+                className="group inline-flex items-center justify-center rounded-full border border-[#8A947D] bg-white px-5 py-2 text-[12px] font-semibold text-[#2C3325] hover:border-[#557029] hover:bg-[#F7F8F2] transition-all duration-200 active:scale-[0.98]"
+              >
+                <span>Buka Peta Lengkap</span>
+                <span className="ml-1 inline-block transition-transform duration-200 group-hover:translate-x-0.5">
+                  &rarr;
+                </span>
+              </Link>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. FEATURE STRIP (4 Sekat Full-Bleed Sama Lebar dengan Foto Latar Hover Pop-Up & Cerah) */}
         <section
           data-snap-section
           className="w-full overflow-hidden bg-[#16200E] border-b border-[#DCE0D5] lg:h-[calc(100dvh-72px)]"
@@ -788,82 +904,6 @@ export default function LandingExplorer({
                 </RevealOnScroll>
               </article>
             ))}
-          </div>
-        </section>
-
-        {/* 3. PETA SEBARAN RINGKAS (Switch Basemap + Reset Peta Indonesia di Pojok Kanan, Panduan & Tombol di Bawah Peta) */}
-        <section
-          id="peta-sebaran"
-          data-snap-section
-          ref={mapSectionRef}
-          className="w-full bg-white py-16 lg:py-8 lg:min-h-[calc(100dvh-72px)] flex items-center scroll-mt-18"
-        >
-          <div className="w-full mx-auto max-w-300 px-4 sm:px-6 space-y-5">
-            {hasQueryError && (
-              <div
-                role="alert"
-                className="rounded-lg border border-[#E5B8A7] bg-[#FDF2EA] px-4 py-3 text-sm text-[#9B3417]"
-              >
-                {cachedFallback
-                  ? "Menampilkan data tersimpan lokal sementara koneksi database dipulihkan."
-                  : "Sebagian data gagal dimuat dari database. Silakan muat ulang halaman beberapa saat lagi."}
-              </div>
-            )}
-
-            <RevealOnScroll>
-              <div className="text-center max-w-2xl mx-auto space-y-2">
-                <h2 className="font-serif text-[30px] font-bold text-[#2C3325] leading-tight">
-                  Peta Sebaran Laporan Karhutla
-                </h2>
-                <p className="text-[14px] text-[#6B7263]">
-                  Menampilkan <strong>{filteredLaporan.length}</strong> laporan warga &bull;{" "}
-                  {appliedFilters.wilayah === "semua"
-                    ? "Seluruh wilayah Indonesia"
-                    : appliedFilters.wilayah}
-                </p>
-              </div>
-            </RevealOnScroll>
-
-            {shouldMountMap ? (
-              <HotmapMap
-                laporan={filteredLaporan}
-                focusTarget={focusTarget}
-                allowedBasemaps={LANDING_BASEMAPS}
-                showActionControls={false}
-                scrollWheelZoom={false}
-                heightClass="h-95 sm:h-105 lg:h-[min(54dvh,450px)]"
-              />
-            ) : (
-              <div className="h-95 sm:h-105 lg:h-[min(54dvh,450px)] w-full rounded-xl border border-[#DCE0D5] bg-[#EEF2E4] flex flex-col items-center justify-center gap-2 text-xs font-medium text-[#6B7263]">
-                <span>Peta interaktif akan dimuat otomatis saat area ini terlihat...</span>
-              </div>
-            )}
-
-            {/* Panduan Klik Marker & Tombol Buka Peta Lengkap di Bawah Peta */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap items-center gap-2 text-[13px] text-[#6B7263]">
-                <span>Klik titik marker pada peta untuk melihat informasi ringkas kejadian.</span>
-                {hasActiveFilter && (
-                  <button
-                    type="button"
-                    onClick={handleResetFilter}
-                    className="font-semibold text-[#557029] hover:underline cursor-pointer"
-                  >
-                    (Reset filter)
-                  </button>
-                )}
-              </div>
-
-              <Link
-                href="/peta"
-                className="group inline-flex items-center justify-center rounded-full border border-[#8A947D] bg-white px-5 py-2 text-[12px] font-semibold text-[#2C3325] hover:border-[#557029] hover:bg-[#F7F8F2] transition-all duration-200 active:scale-[0.98]"
-              >
-                <span>Buka Peta Lengkap</span>
-                <span className="ml-1 inline-block transition-transform duration-200 group-hover:translate-x-0.5">
-                  &rarr;
-                </span>
-              </Link>
-            </div>
           </div>
         </section>
 
@@ -997,13 +1037,18 @@ export default function LandingExplorer({
                 {showcaseItems.map((item, idx) => {
                   const statusInfo =
                     STATUS_META[item.statusKey] ?? STATUS_META.menunggu_verifikasi;
+                  const isActiveFire = item.statusKey === "ditangani";
                   const placeholderImg = `/images/feature-${(idx % 4) + 1}.webp`;
                   return (
                     <RevealOnScroll key={item.id} delay={idx * 80} className="h-full">
                       <button
                         type="button"
                         onClick={() => handleFocusReportOnMap(item)}
-                        className="hm-interactive-card group h-full w-full text-left rounded-xl overflow-hidden border border-[#DCE0D5] hover:border-[#6F8E3D]/70 bg-white shadow-xs flex flex-col cursor-pointer"
+                        className={`hm-interactive-card group h-full w-full text-left rounded-xl overflow-hidden border bg-white shadow-xs flex flex-col cursor-pointer ${
+                          isActiveFire
+                            ? "hm-fire-card-glow border-[#C85A28]/60"
+                            : "border-[#DCE0D5] hover:border-[#6F8E3D]/70"
+                        }`}
                       >
                         {/* Area Visual 4:3 menggunakan placeholder feature-1..4.webp */}
                         <div className="relative aspect-4/3 w-full overflow-hidden bg-[#1D2814]">
@@ -1018,12 +1063,33 @@ export default function LandingExplorer({
                             aria-hidden="true"
                             className="absolute inset-0 bg-linear-to-t from-[#11190B]/85 via-[#11190B]/25 to-[#11190B]/35 transition-opacity duration-300 group-hover:opacity-80"
                           />
+                          {isActiveFire && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 bg-linear-to-t from-[#9A3412]/50 via-[#C85A28]/14 to-transparent"
+                            />
+                          )}
 
                           {/* Badge Status (Kiri Atas) */}
-                          <span className="absolute top-3.5 left-3.5 inline-flex items-center gap-1.5 rounded-full bg-white/95 backdrop-blur-xs border border-[#DCE0D5] px-3 py-1 text-[11px] font-semibold text-[#2C3325] shadow-xs">
-                            <span
-                              className={`h-2 w-2 rounded-full ${statusInfo.dotColor}`}
-                            />
+                          <span
+                            className={`absolute top-3.5 left-3.5 inline-flex items-center gap-1.5 rounded-full bg-white/95 backdrop-blur-xs border px-3 py-1 text-[11px] font-semibold text-[#2C3325] shadow-xs ${
+                              isActiveFire
+                                ? "border-[#E5B8A7]"
+                                : "border-[#DCE0D5]"
+                            }`}
+                          >
+                            {isActiveFire ? (
+                              <span className="relative flex h-2 w-2 shrink-0 items-center justify-center">
+                                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#EA580C] opacity-75" />
+                                <span
+                                  className={`relative inline-flex h-2 w-2 rounded-full hm-flame-flicker ${statusInfo.dotColor}`}
+                                />
+                              </span>
+                            ) : (
+                              <span
+                                className={`h-2 w-2 rounded-full ${statusInfo.dotColor}`}
+                              />
+                            )}
                             {statusInfo.label}
                           </span>
 
