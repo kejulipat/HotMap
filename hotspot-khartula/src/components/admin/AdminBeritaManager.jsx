@@ -10,6 +10,7 @@ import {
 import { formatDate } from "@/lib/normalizers";
 import { validateUploadFile } from "@/lib/storage";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import TinyMceEditor from "@/components/admin/TinyMceEditor";
 
 const STATUS_BADGES = {
   published: "bg-[#EAF5EE] text-[#1F6B41]",
@@ -260,15 +261,11 @@ export default function AdminBeritaManager({
             >
               Isi Berita Lengkap
             </label>
-            <textarea
+            <TinyMceEditor
               id="berita-isi"
               name="isi"
-              rows={5}
-              required
+              initialValue={editingItem?.isi ?? ""}
               disabled={!tableReady || isBusy}
-              defaultValue={editingItem?.isi ?? ""}
-              placeholder="Tulis isi informasi atau imbauan lengkap di sini..."
-              className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3.5 py-2 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none disabled:opacity-60"
             />
           </div>
 

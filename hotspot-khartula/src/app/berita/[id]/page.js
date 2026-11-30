@@ -6,6 +6,7 @@ import {
   ErrorBanner,
 } from "@/components/ui/SharedUI";
 import { getCurrentUserWithRole } from "@/lib/auth";
+import { hasHtmlMarkup, sanitizeBeritaHtml } from "@/lib/html-sanitizer";
 import { fetchBeritaById, formatDate } from "@/lib/normalizers";
 
 export const dynamic = "force-dynamic";
@@ -124,9 +125,22 @@ export default async function DetailBeritaPage({ params }) {
             />
           )}
 
-          <div className="prose prose-sm max-w-none text-[#2B3B32] leading-relaxed whitespace-pre-line">
-            {visibleBerita.isi || "Konten artikel belum tersedia."}
-          </div>
+          {!visibleBerita.isi ? (
+            <p className="text-sm text-[#6B7263]">
+              Konten artikel belum tersedia.
+            </p>
+          ) : hasHtmlMarkup(visibleBerita.isi) ? (
+            <div
+              className="hm-berita-prose"
+              dangerouslySetInnerHTML={{
+                __html: sanitizeBeritaHtml(visibleBerita.isi),
+              }}
+            />
+          ) : (
+            <div className="prose prose-sm max-w-none text-[#2B3B32] leading-relaxed whitespace-pre-line">
+              {visibleBerita.isi}
+            </div>
+          )}
 
           <div className="pt-4 border-t border-[#DCE0D5]">
             <Link

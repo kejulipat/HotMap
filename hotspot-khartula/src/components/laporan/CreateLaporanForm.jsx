@@ -3,8 +3,10 @@
 import { useActionState, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import CoordinatePicker from "@/components/map/CoordinatePicker";
+import IndonesiaRegionPicker from "@/components/ui/IndonesiaRegionPicker";
 import { createLaporanAction } from "@/lib/actions/laporan";
 import { isValidCoordinatePair, isWithinIndonesiaBounds } from "@/lib/gis";
+import { findMatchingWilayah } from "@/lib/indonesia-regions";
 import { validateUploadFile } from "@/lib/storage";
 import {
   JENIS_KEJADIAN_OPTIONS,
@@ -27,6 +29,8 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
   );
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [fileError, setFileError] = useState("");
+  const [alamatLokasi, setAlamatLokasi] = useState("");
+  const [regionMatchNote, setRegionMatchNote] = useState("");
   const fileInputRef = useRef(null);
 
   const parsedLat = latInput.trim() === "" ? null : Number(latInput);
@@ -60,6 +64,37 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
     if (found && isValidCoordinatePair(found.centerLat, found.centerLng)) {
       setLatInput(String(found.centerLat));
       setLngInput(String(found.centerLng));
+    }
+  }
+
+  function handleRegionSelect(selection) {
+    const hasAnySelection = Boolean(
+      selection?.province ||
+        selection?.regency ||
+        selection?.district ||
+        selection?.village
+    );
+
+    if (!hasAnySelection) {
+      setAlamatLokasi("");
+      setRegionMatchNote("");
+      return;
+    }
+
+    if (selection.formattedAddress) {
+      setAlamatLokasi(selection.formattedAddress);
+    }
+
+    const matched = findMatchingWilayah(wilayahList, selection);
+    if (matched) {
+      handleWilayahChange(matched.id);
+      setRegionMatchNote(
+        `Wilayah pemantauan otomatis disesuaikan ke ${matched.nama}${
+          matched.kabupatenKota ? ` — ${matched.kabupatenKota}` : ""
+        }.`
+      );
+    } else {
+      setRegionMatchNote("");
     }
   }
 
@@ -168,6 +203,24 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
               placeholder="Contoh: Kebakaran lahan gambut dekat akses Desa Pelalawan"
               className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3.5 py-2.5 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none disabled:opacity-60"
             />
+          </div>
+
+          <div className="sm:col-span-2 space-y-2">
+            <IndonesiaRegionPicker
+              depth={4}
+              disabled={isPending || noWilayah}
+              onSelectRegion={handleRegionSelect}
+              title="Lokasi Administratif Indonesia (Opsional — Isi Alamat & Fokus Peta Otomatis)"
+              description="Pilih Provinsi hingga Kelurahan/Desa untuk menyusun alamat kejadian dan menyesuaikan wilayah pemantauan serta fokus peta secara otomatis."
+            />
+            {regionMatchNote && (
+              <p
+                role="status"
+                className="text-xs font-medium text-[#1F6B41] bg-[#EAF5EE] border border-[#C4E2CE] rounded-lg px-3 py-1.5"
+              >
+                {regionMatchNote}
+              </p>
+            )}
           </div>
 
           <div>
@@ -291,6 +344,8 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
               type="text"
               maxLength={300}
               disabled={isPending || noWilayah}
+              value={alamatLokasi}
+              onChange={(e) => setAlamatLokasi(e.target.value)}
               placeholder="Nama desa, dusun, atau patokan akses jalan"
               className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3.5 py-2.5 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none disabled:opacity-60"
             />

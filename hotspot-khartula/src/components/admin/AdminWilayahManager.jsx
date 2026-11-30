@@ -7,12 +7,150 @@ import {
   updateWilayahAction,
 } from "@/lib/actions/wilayah";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import IndonesiaRegionPicker from "@/components/ui/IndonesiaRegionPicker";
 import {
   formatCoordinates,
   isValidCoordinatePair,
   isWithinIndonesiaBounds,
 } from "@/lib/gis";
 import { formatDate, normalizeDate, parseCoord } from "@/lib/normalizers";
+
+function WilayahForm({ editingItem, isBusy, onSubmitAction }) {
+  const [namaWilayah, setNamaWilayah] = useState(
+    () => editingItem?.nama_wilayah ?? ""
+  );
+  const [kabupatenKota, setKabupatenKota] = useState(
+    () => editingItem?.kabupaten_kota ?? ""
+  );
+
+  function handleRegionSelect(selection) {
+    if (selection?.province?.name) {
+      setNamaWilayah(selection.province.name);
+    }
+    if (selection?.regency?.name) {
+      setKabupatenKota(selection.regency.name);
+    }
+  }
+
+  return (
+    <form
+      action={onSubmitAction}
+      className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end"
+    >
+      {editingItem && (
+        <input type="hidden" name="id" value={editingItem.id} />
+      )}
+
+      <div className="md:col-span-2 lg:col-span-4">
+        <IndonesiaRegionPicker
+          depth={2}
+          disabled={isBusy}
+          onSelectRegion={handleRegionSelect}
+          title="Pilih Cepat Wilayah Resmi Indonesia (Provinsi & Kabupaten/Kota)"
+          description="Pilih provinsi dan kabupaten/kota dari referensi resmi untuk mengisi kolom di bawah otomatis. Kolom tetap dapat diedit manual."
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor="wilayah-nama"
+          className="block text-xs font-semibold text-[#4A5243] mb-1.5"
+        >
+          Nama Wilayah / Provinsi <span className="text-[#C85A28]">*</span>
+        </label>
+        <input
+          id="wilayah-nama"
+          name="nama_wilayah"
+          type="text"
+          required
+          minLength={2}
+          maxLength={120}
+          disabled={isBusy}
+          value={namaWilayah}
+          onChange={(e) => setNamaWilayah(e.target.value)}
+          placeholder="Contoh: Riau"
+          className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor="wilayah-kab"
+          className="block text-xs font-semibold text-[#4A5243] mb-1.5"
+        >
+          Kabupaten / Kota <span className="text-[#C85A28]">*</span>
+        </label>
+        <input
+          id="wilayah-kab"
+          name="kabupaten_kota"
+          type="text"
+          required
+          minLength={2}
+          maxLength={120}
+          disabled={isBusy}
+          value={kabupatenKota}
+          onChange={(e) => setKabupatenKota(e.target.value)}
+          placeholder="Contoh: Kabupaten Pelalawan"
+          className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor="wilayah-lat"
+          className="block text-xs font-semibold text-[#4A5243] mb-1.5"
+        >
+          Center Latitude <span className="text-[#C85A28]">*</span>
+        </label>
+        <input
+          id="wilayah-lat"
+          name="center_lat"
+          type="number"
+          step="any"
+          required
+          disabled={isBusy}
+          defaultValue={editingItem?.center_lat ?? ""}
+          placeholder="0.2082"
+          className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
+        />
+      </div>
+
+      <div>
+        <label
+          htmlFor="wilayah-lng"
+          className="block text-xs font-semibold text-[#4A5243] mb-1.5"
+        >
+          Center Longitude <span className="text-[#C85A28]">*</span>
+        </label>
+        <input
+          id="wilayah-lng"
+          name="center_lng"
+          type="number"
+          step="any"
+          required
+          disabled={isBusy}
+          defaultValue={editingItem?.center_lng ?? ""}
+          placeholder="102.1654"
+          className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
+        />
+      </div>
+
+      <div className="md:col-span-2 lg:col-span-4 flex justify-end">
+        <button
+          type="submit"
+          disabled={isBusy}
+          className="rounded-lg bg-[#557029] hover:bg-[#465D21] px-5 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
+        >
+          {isBusy
+            ? "Menyimpan..."
+            : editingItem
+            ? "Simpan Perubahan Wilayah"
+            : "+ Tambah Wilayah"}
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export default function AdminWilayahManager({ wilayahList = [] }) {
   const [editingItem, setEditingItem] = useState(null);
@@ -106,111 +244,12 @@ export default function AdminWilayahManager({ wilayahList = [] }) {
           )}
         </div>
 
-        <form
+        <WilayahForm
           key={editingItem?.id ?? "create-wilayah"}
-          action={editingItem ? updateDispatch : createDispatch}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end"
-        >
-          {editingItem && (
-            <input type="hidden" name="id" value={editingItem.id} />
-          )}
-
-          <div>
-            <label
-              htmlFor="wilayah-nama"
-              className="block text-xs font-semibold text-[#4A5243] mb-1.5"
-            >
-              Nama Wilayah / Provinsi <span className="text-[#C85A28]">*</span>
-            </label>
-            <input
-              id="wilayah-nama"
-              name="nama_wilayah"
-              type="text"
-              required
-              minLength={2}
-              maxLength={120}
-              disabled={isBusy}
-              defaultValue={editingItem?.nama_wilayah ?? ""}
-              placeholder="Contoh: Riau"
-              className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="wilayah-kab"
-              className="block text-xs font-semibold text-[#4A5243] mb-1.5"
-            >
-              Kabupaten / Kota <span className="text-[#C85A28]">*</span>
-            </label>
-            <input
-              id="wilayah-kab"
-              name="kabupaten_kota"
-              type="text"
-              required
-              minLength={2}
-              maxLength={120}
-              disabled={isBusy}
-              defaultValue={editingItem?.kabupaten_kota ?? ""}
-              placeholder="Contoh: Kabupaten Pelalawan"
-              className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="wilayah-lat"
-              className="block text-xs font-semibold text-[#4A5243] mb-1.5"
-            >
-              Center Latitude <span className="text-[#C85A28]">*</span>
-            </label>
-            <input
-              id="wilayah-lat"
-              name="center_lat"
-              type="number"
-              step="any"
-              required
-              disabled={isBusy}
-              defaultValue={editingItem?.center_lat ?? ""}
-              placeholder="0.2082"
-              className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="wilayah-lng"
-              className="block text-xs font-semibold text-[#4A5243] mb-1.5"
-            >
-              Center Longitude <span className="text-[#C85A28]">*</span>
-            </label>
-            <input
-              id="wilayah-lng"
-              name="center_lng"
-              type="number"
-              step="any"
-              required
-              disabled={isBusy}
-              defaultValue={editingItem?.center_lng ?? ""}
-              placeholder="102.1654"
-              className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
-            />
-          </div>
-
-          <div className="md:col-span-2 lg:col-span-4 flex justify-end">
-            <button
-              type="submit"
-              disabled={isBusy}
-              className="rounded-lg bg-[#557029] hover:bg-[#465D21] px-5 py-2.5 text-sm font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
-            >
-              {isBusy
-                ? "Menyimpan..."
-                : editingItem
-                ? "Simpan Perubahan Wilayah"
-                : "+ Tambah Wilayah"}
-            </button>
-          </div>
-        </form>
+          editingItem={editingItem}
+          isBusy={isBusy}
+          onSubmitAction={editingItem ? updateDispatch : createDispatch}
+        />
       </section>
 
       {/* Tabel Daftar Wilayah */}

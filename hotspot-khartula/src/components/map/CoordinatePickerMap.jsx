@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import LocationPermissionModal from "@/components/map/LocationPermissionModal";
 import {
   BASEMAP_LAYERS,
   INDONESIA_CENTER,
@@ -10,6 +11,25 @@ import {
   isValidCoordinatePair,
   isWithinIndonesiaBounds,
 } from "@/lib/gis";
+import {
+  checkGeolocationPermission,
+  detectLocationProgressive,
+} from "@/lib/location-detector";
+
+const SOURCE_BADGE_STYLES = {
+  gps: {
+    shortLabel: "GPS",
+    className: "bg-[#EAF5EE] text-[#1F6B41] border-[#B7DFC8]",
+  },
+  wifi: {
+    shortLabel: "WiFi / Jaringan",
+    className: "bg-[#EBF4FF] text-[#1E62B5] border-[#BBD7F6]",
+  },
+  ip: {
+    shortLabel: "Estimasi IP",
+    className: "bg-[#FEF5E7] text-[#B5651D] border-[#F2D3A2]",
+  },
+};
 
 function createPickerIcon() {
   return L.divIcon({
@@ -31,10 +51,22 @@ export default function CoordinatePickerMap({
   const markerRef = useRef(null);
   const tileRef = useRef(null);
   const onChangeRef = useRef(onChange);
+  const mountedRef = useRef(true);
 
   const [activeBasemap, setActiveBasemap] = useState("osm");
   const [gpsStatus, setGpsStatus] = useState("");
+  const [gpsError, setGpsError] = useState("");
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [permissionState, setPermissionState] = useState("prompt");
+  const [detectionInfo, setDetectionInfo] = useState(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -184,38 +216,75 @@ export default function CoordinatePickerMap({
     map.flyTo([wilayahCenter.lat, wilayahCenter.lng], 10, { duration: 0.6 });
   }, [wilayahCenter]);
 
-  function handleUseGps() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsStatus("Browser tidak mendukung Geolocation GPS.");
+  async function runLocationDetection(mode = "auto") {
+    setGpsLoading(true);
+    setGpsError("");
+    setGpsStatus(
+      mode === "ip"
+        ? "Mengestimasi lokasi melalui IP & jaringan WiFi..."
+        : "Mendeteksi lokasi perangkat (GPS / WiFi)..."
+    );
+
+    try {
+      const result = await detectLocationProgressive({
+        mode,
+        onStageChange(_stage, message) {
+          if (mountedRef.current) {
+            setGpsStatus(message);
+          }
+        },
+      });
+
+      if (!mountedRef.current) return;
+
+      setGpsLoading(false);
+      setGpsError("");
+      setDetectionInfo(result);
+      setLocationModalOpen(false);
+      setGpsStatus(`Lokasi diterapkan via ${result.label}.`);
+
+      if (typeof onChangeRef.current === "function") {
+        onChangeRef.current(result.lat, result.lng);
+      }
+      if (mapRef.current) {
+        const targetZoom = result.source === "ip" ? 11 : 15;
+        mapRef.current.flyTo([result.lat, result.lng], targetZoom, {
+          duration: 0.7,
+        });
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      const perm = await checkGeolocationPermission();
+      if (!mountedRef.current) return;
+      setPermissionState(perm);
+      setGpsLoading(false);
+      setGpsStatus("");
+      setGpsError(
+        err?.message ||
+          "Gagal mendeteksi lokasi otomatis. Silakan klik titik langsung pada peta."
+      );
+      setLocationModalOpen(true);
+    }
+  }
+
+  async function handleOpenLocationDetector() {
+    const perm = await checkGeolocationPermission();
+    if (!mountedRef.current) return;
+    setPermissionState(perm);
+    setGpsError("");
+
+    if (perm === "granted") {
+      // Izin sudah diberikan sebelumnya -> langsung deteksi progresif (tetap ada fallback IP otomatis)
+      await runLocationDetection("auto");
       return;
     }
 
-    setGpsLoading(true);
-    setGpsStatus("Mendeteksi lokasi GPS perangkat...");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const nextLat = Number(pos.coords.latitude.toFixed(6));
-        const nextLng = Number(pos.coords.longitude.toFixed(6));
-        setGpsLoading(false);
-        setGpsStatus("Lokasi GPS berhasil diterapkan.");
-        if (typeof onChangeRef.current === "function") {
-          onChangeRef.current(nextLat, nextLng);
-        }
-        if (mapRef.current) {
-          mapRef.current.flyTo([nextLat, nextLng], 14, { duration: 0.7 });
-        }
-      },
-      (err) => {
-        setGpsLoading(false);
-        setGpsStatus(
-          err?.code === 1
-            ? "Izin lokasi ditolak browser. Silakan klik titik langsung pada peta."
-            : "Gagal mendeteksi GPS. Klik langsung pada peta atau isi koordinat manual."
-        );
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+    setLocationModalOpen(true);
   }
+
+  const sourceBadge = detectionInfo
+    ? SOURCE_BADGE_STYLES[detectionInfo.source] ?? SOURCE_BADGE_STYLES.ip
+    : null;
 
   return (
     <div className="rounded-xl border border-[#DCE0D5] overflow-hidden bg-white">
@@ -239,11 +308,28 @@ export default function CoordinatePickerMap({
 
         <button
           type="button"
-          onClick={handleUseGps}
+          onClick={handleOpenLocationDetector}
           disabled={gpsLoading}
-          className="rounded-md bg-[#C85A28] hover:bg-[#B04B1D] px-3 py-1 font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-md bg-[#C85A28] hover:bg-[#B04B1D] px-3 py-1 font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
         >
-          {gpsLoading ? "Mendeteksi GPS..." : "Gunakan Lokasi GPS Saya"}
+          <svg
+            className={`h-3.5 w-3.5 ${gpsLoading ? "animate-spin" : ""}`}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+          </svg>
+          <span>
+            {gpsLoading
+              ? "Mendeteksi Lokasi..."
+              : "Gunakan Lokasi Saya (GPS/WiFi)"}
+          </span>
         </button>
       </div>
 
@@ -253,20 +339,59 @@ export default function CoordinatePickerMap({
         aria-label="Pemilih Titik Koordinat Lokasi Kejadian"
       />
 
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 border-t border-[#DCE0D5] bg-[#F7F8F2] px-3 py-2 text-[11px] text-[#6B7263]">
-        <span>
-          Klik di peta untuk menempatkan pin, atau seret pin oranye untuk
-          menyesuaikan posisi.
-        </span>
-        {hasValidCoord && !insideIndonesia && (
-          <span className="font-semibold text-[#B83E1B]">
-            Peringatan: Koordinat di luar wilayah Indonesia.
+      <div className="space-y-2 border-t border-[#DCE0D5] bg-[#F7F8F2] px-3 py-2.5 text-[11px] text-[#6B7263]">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
+          <span>
+            Klik di peta untuk menempatkan pin, atau seret pin oranye untuk
+            menyesuaikan posisi.
           </span>
-        )}
-        {gpsStatus && (
-          <span className="font-semibold text-[#557029]">{gpsStatus}</span>
+          {hasValidCoord && !insideIndonesia && (
+            <span className="font-semibold text-[#B83E1B]">
+              Peringatan: Koordinat di luar wilayah Indonesia.
+            </span>
+          )}
+          {gpsLoading && gpsStatus && (
+            <span className="font-semibold text-[#557029]">{gpsStatus}</span>
+          )}
+        </div>
+
+        {detectionInfo && sourceBadge && (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${sourceBadge.className}`}
+            >
+              <span>Sumber: {sourceBadge.shortLabel}</span>
+              {detectionInfo.city && (
+                <span>
+                  &bull; {detectionInfo.city}
+                  {detectionInfo.region ? `, ${detectionInfo.region}` : ""}
+                </span>
+              )}
+              {detectionInfo.accuracy && (
+                <span>&bull; ±{detectionInfo.accuracy} m</span>
+              )}
+            </span>
+
+            {detectionInfo.source === "ip" && (
+              <span className="text-[11px] font-medium text-[#9A5210]">
+                Estimasi IP bersifat perkiraan kota — geser pin oranye pada peta
+                untuk presisi lokasi kejadian.
+              </span>
+            )}
+          </div>
         )}
       </div>
+
+      <LocationPermissionModal
+        isOpen={locationModalOpen}
+        permissionState={permissionState}
+        isLoading={gpsLoading}
+        statusText={gpsStatus}
+        errorText={gpsError}
+        onAllowGps={() => runLocationDetection("auto")}
+        onUseIpFallback={() => runLocationDetection("ip")}
+        onClose={() => setLocationModalOpen(false)}
+      />
     </div>
   );
 }

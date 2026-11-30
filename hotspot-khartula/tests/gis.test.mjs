@@ -2,11 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   BASEMAP_LAYERS,
+  PRIORITY_ANIMATION_META,
+  VERIFIED_MAP_STATUSES,
+  computeRegionalPriorityZones,
   formatCoordinates,
   getGoogleMapsUrl,
   getOsmUrl,
   isSentinelZeroCoordinate,
   isValidCoordinatePair,
+  isVerifiedMapStatus,
   isWithinIndonesiaBounds,
 } from "../src/lib/gis.js";
 
@@ -46,4 +50,49 @@ test("formatCoordinates and external map URLs work safely", () => {
   assert.match(getOsmUrl(-2.2136, 113.9108), /^https:\/\/www\.openstreetmap\.org\/\?mlat=/);
   assert.equal(getGoogleMapsUrl(999, 113.9), null);
   assert.equal(Object.keys(BASEMAP_LAYERS).length, 3);
+});
+
+test("computeRegionalPriorityZones aggregates active points by wilayah and priority", () => {
+  assert.ok(PRIORITY_ANIMATION_META.kritis);
+  assert.ok(PRIORITY_ANIMATION_META.tinggi);
+  const zones = computeRegionalPriorityZones([
+    {
+      id: "1",
+      wilayah: "Riau",
+      latitude: 0.2,
+      longitude: 102.1,
+      statusKey: "ditangani",
+      tingkatKeparahan: "kritis",
+    },
+    {
+      id: "2",
+      wilayah: "Riau",
+      latitude: 0.4,
+      longitude: 102.3,
+      statusKey: "terverifikasi",
+      tingkatKeparahan: "sedang",
+    },
+    {
+      id: "3",
+      wilayah: "Jambi",
+      latitude: -1.6,
+      longitude: 103.6,
+      statusKey: "selesai",
+      tingkatKeparahan: "kritis",
+    },
+  ]);
+
+  assert.equal(zones.length, 1);
+  assert.equal(zones[0].wilayah, "Riau");
+  assert.equal(zones[0].priorityKey, "kritis");
+  assert.equal(zones[0].count, 2);
+});
+
+test("isVerifiedMapStatus only allows terverifikasi, ditangani, and selesai", () => {
+  assert.deepEqual(VERIFIED_MAP_STATUSES, ["terverifikasi", "ditangani", "selesai"]);
+  assert.equal(isVerifiedMapStatus("terverifikasi"), true);
+  assert.equal(isVerifiedMapStatus("ditangani"), true);
+  assert.equal(isVerifiedMapStatus("selesai"), true);
+  assert.equal(isVerifiedMapStatus("menunggu_verifikasi"), false);
+  assert.equal(isVerifiedMapStatus("ditolak"), false);
 });

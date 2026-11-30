@@ -4,12 +4,15 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import HotmapMap from "@/components/map/HotmapMap";
 import FotoGalleryLightbox from "@/components/laporan/FotoGalleryLightbox";
+import ReportPopOutModal from "@/components/ui/ReportPopOutModal";
 import { EmptyState, StatusBadge } from "@/components/ui/SharedUI";
 import {
+  VERIFIED_MAP_STATUSES,
   formatCoordinates,
   getGoogleMapsUrl,
   getOsmUrl,
   isValidCoordinatePair,
+  isVerifiedMapStatus,
 } from "@/lib/gis";
 import {
   STATUS_META,
@@ -34,21 +37,39 @@ export default function PetaLaporanExplorer({
   title = "Peta Sebaran Kejadian Karhutla",
   subtitle = "Klik marker pada peta atau baris pada daftar untuk menyinkronkan lokasi kejadian.",
 }) {
+  const verifiedLaporanList = useMemo(
+    () => laporanList.filter((item) => isVerifiedMapStatus(item.statusKey)),
+    [laporanList]
+  );
+
+  const mapSummaryCards = useMemo(
+    () =>
+      SUMMARY_CARDS.filter(
+        (card) => card.key === "semua" || isVerifiedMapStatus(card.key)
+      ),
+    []
+  );
+
   const [searchQuery, setSearchQuery] = useState("");
   const [wilayahFilter, setWilayahFilter] = useState("semua");
   const [statusFilter, setStatusFilter] = useState("semua");
   const [keparahanFilter, setKeparahanFilter] = useState("semua");
   const [petugasScope, setPetugasScope] = useState("semua"); // 'semua' | 'tugas_saya'
-  const [selectedId, setSelectedId] = useState(laporanList[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState(
+    () =>
+      laporanList.find((item) => isVerifiedMapStatus(item.statusKey))?.id ??
+      null
+  );
   const [focusTarget, setFocusTarget] = useState(null);
+  const [popOutReport, setPopOutReport] = useState(null);
 
   const wilayahOptions = useMemo(() => {
     const names = new Set(wilayahList.map((w) => w.nama).filter(Boolean));
-    for (const item of laporanList) {
+    for (const item of verifiedLaporanList) {
       if (item.wilayah) names.add(item.wilayah);
     }
     return Array.from(names).sort((a, b) => a.localeCompare(b));
-  }, [wilayahList, laporanList]);
+  }, [wilayahList, verifiedLaporanList]);
 
   const wilayahByName = useMemo(() => {
     const map = new Map();
@@ -60,7 +81,7 @@ export default function PetaLaporanExplorer({
 
   const baseFiltered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return laporanList.filter((item) => {
+    return verifiedLaporanList.filter((item) => {
       if (
         enablePetugasScope &&
         petugasScope === "tugas_saya" &&
@@ -95,7 +116,7 @@ export default function PetaLaporanExplorer({
       return true;
     });
   }, [
-    laporanList,
+    verifiedLaporanList,
     enablePetugasScope,
     petugasScope,
     currentUserId,
@@ -127,6 +148,12 @@ export default function PetaLaporanExplorer({
     const list = fotoByLaporanId?.[selectedReport.id];
     return Array.isArray(list) ? list : [];
   }, [fotoByLaporanId, selectedReport]);
+
+  const popOutPhotos = useMemo(() => {
+    if (!popOutReport?.id) return [];
+    const list = fotoByLaporanId?.[popOutReport.id];
+    return Array.isArray(list) ? list : [];
+  }, [fotoByLaporanId, popOutReport]);
 
   function handleSelectFromList(item) {
     setSelectedId(item.id);
@@ -176,9 +203,9 @@ export default function PetaLaporanExplorer({
 
   return (
     <div className="space-y-6">
-      {/* Kartu Ringkasan Status Interaktif */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {SUMMARY_CARDS.map((card) => {
+      {/* Kartu Ringkasan Status Interaktif (khusus laporan terverifikasi) */}
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {mapSummaryCards.map((card) => {
           const isActive = statusFilter === card.key;
           const isPrimary = card.key === "semua";
           return (
@@ -306,12 +333,16 @@ export default function PetaLaporanExplorer({
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
             >
-              <option value="semua">Semua status</option>
-              {Object.entries(STATUS_META).map(([key, meta]) => (
-                <option key={key} value={key}>
-                  {meta.label}
-                </option>
-              ))}
+              <option value="semua">Semua status terverifikasi</option>
+              {VERIFIED_MAP_STATUSES.map((key) => {
+                const meta = STATUS_META[key];
+                if (!meta) return null;
+                return (
+                  <option key={key} value={key}>
+                    {meta.label}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -341,7 +372,7 @@ export default function PetaLaporanExplorer({
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6B7263] pt-1">
           <span>
             Menampilkan <strong>{filteredLaporan.length}</strong> dari{" "}
-            {laporanList.length} laporan.
+            {verifiedLaporanList.length} laporan terverifikasi.
           </span>
           <button
             type="button"
@@ -359,6 +390,8 @@ export default function PetaLaporanExplorer({
               laporan={filteredLaporan}
               selectedId={selectedReport?.id ?? null}
               onSelectReport={(id) => setSelectedId(id)}
+              onPopOutReport={(item) => setPopOutReport(item)}
+              fotoByLaporanId={fotoByLaporanId}
               detailHrefPrefix={detailHrefPrefix}
               focusTarget={focusTarget}
               heightClass="h-[380px] sm:h-[440px] lg:h-[500px]"
@@ -438,6 +471,25 @@ export default function PetaLaporanExplorer({
                   </dl>
 
                   <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPopOutReport(selectedReport)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#557029] bg-[#EEF2E4] hover:bg-[#E2E9D2] px-3 py-2 text-xs font-semibold text-[#3F561E] transition-colors cursor-pointer"
+                    >
+                      <svg
+                        className="h-3.5 w-3.5"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
+                      </svg>
+                      <span>Pop-Out</span>
+                    </button>
                     {detailHrefPrefix && (
                       <Link
                         href={`${detailHrefPrefix}/${selectedReport.id}`}
@@ -531,9 +583,7 @@ export default function PetaLaporanExplorer({
                     <th className="py-3 px-4">Koordinat</th>
                     <th className="py-3 px-4">Tanggal</th>
                     <th className="py-3 px-4">Status</th>
-                    {detailHrefPrefix && (
-                      <th className="py-3 px-4 sm:px-5 text-right">Aksi</th>
-                    )}
+                    <th className="py-3 px-4 sm:px-5 text-right">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#DCE0D5] text-sm">
@@ -572,19 +622,28 @@ export default function PetaLaporanExplorer({
                         <td className="py-3 px-4">
                           <StatusBadge statusKey={item.statusKey} />
                         </td>
-                        {detailHrefPrefix && (
-                          <td
-                            className="py-3 px-4 sm:px-5 text-right"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <Link
-                              href={`${detailHrefPrefix}/${item.id}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#8A947D] bg-white px-3 py-1.5 text-xs font-semibold text-[#557029] hover:bg-[#EEF2E4]"
+                        <td
+                          className="py-3 px-4 sm:px-5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPopOutReport(item)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#DCE0D5] bg-[#F7F8F2] px-2.5 py-1.5 text-xs font-semibold text-[#3F561E] hover:border-[#557029] hover:bg-[#EEF2E4] transition-colors cursor-pointer"
                             >
-                              Detail &rarr;
-                            </Link>
-                          </td>
-                        )}
+                              Pop-Out
+                            </button>
+                            {detailHrefPrefix && (
+                              <Link
+                                href={`${detailHrefPrefix}/${item.id}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#8A947D] bg-white px-3 py-1.5 text-xs font-semibold text-[#557029] hover:bg-[#EEF2E4]"
+                              >
+                                Detail &rarr;
+                              </Link>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     );
                   })}
@@ -594,6 +653,14 @@ export default function PetaLaporanExplorer({
           </div>
         )}
       </section>
+
+      <ReportPopOutModal
+        report={popOutReport}
+        fotoList={popOutPhotos}
+        detailHrefPrefix={detailHrefPrefix}
+        isAuthenticated={isAuthenticated}
+        onClose={() => setPopOutReport(null)}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import StepLoadingOverlay from "@/components/ui/StepLoadingOverlay";
 import {
   STATUS_META,
   SUMMARY_CARDS,
@@ -8,11 +9,23 @@ import {
 
 export function StatusBadge({ statusKey, className = "" }) {
   const meta = STATUS_META[statusKey] ?? STATUS_META.menunggu_verifikasi;
+  const isActiveFire = statusKey === "ditangani";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-[12px] font-semibold ${meta.badgeBg} ${meta.badgeText} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-[12px] font-semibold ${meta.badgeBg} ${meta.badgeText} ${
+        isActiveFire ? "ring-1 ring-[#C85A28]/30" : ""
+      } ${className}`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${meta.dotColor}`} />
+      {isActiveFire ? (
+        <span className="relative flex h-2 w-2 shrink-0 items-center justify-center">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#EA580C] opacity-75" />
+          <span
+            className={`relative inline-flex h-1.5 w-1.5 rounded-full hm-flame-flicker ${meta.dotColor}`}
+          />
+        </span>
+      ) : (
+        <span className={`h-1.5 w-1.5 rounded-full ${meta.dotColor}`} />
+      )}
       {meta.label}
     </span>
   );
@@ -146,23 +159,9 @@ export function LoadingSpinner({ label = "Memuat data..." }) {
   );
 }
 
-/** Skeleton area konten dashboard; sidebar & header tetap tampil saat pindah halaman. */
+/** Tampilan loading terpusat untuk area konten dashboard; sidebar & header tetap tampil saat pindah halaman. */
 export function DashboardPageSkeleton() {
-  const block = "rounded-[8px] bg-[#E8ECE0] animate-pulse";
-  return (
-    <div className="space-y-6" aria-busy="true" aria-label="Memuat halaman">
-      <div className="space-y-2">
-        <div className={`${block} h-7 w-64 max-w-full`} />
-        <div className={`${block} h-4 w-96 max-w-full`} />
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className={`${block} h-20`} />
-        ))}
-      </div>
-      <div className={`${block} h-72`} />
-    </div>
-  );
+  return <StepLoadingOverlay minHeightClass="min-h-[55vh]" />;
 }
 
 export function Breadcrumb({ items = [] }) {

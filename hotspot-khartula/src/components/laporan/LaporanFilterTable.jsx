@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import ReportPopOutModal from "@/components/ui/ReportPopOutModal";
 import { EmptyState, StatusBadge } from "@/components/ui/SharedUI";
 import { formatCoordinates } from "@/lib/gis";
 import { STATUS_META, formatDate } from "@/lib/normalizers";
@@ -28,6 +29,7 @@ export default function LaporanFilterTable({
   const [endDate, setEndDate] = useState("");
   const [petugasScope, setPetugasScope] = useState(initialScope);
   const [page, setPage] = useState(1);
+  const [popOutReport, setPopOutReport] = useState(null);
 
   const wilayahOptions = useMemo(() => {
     const names = new Set(wilayahList.map((w) => w.nama).filter(Boolean));
@@ -292,9 +294,7 @@ export default function LaporanFilterTable({
                   <th className="py-3.5 px-4">Petugas</th>
                   <th className="py-3.5 px-4">Tanggal</th>
                   <th className="py-3.5 px-4">Status</th>
-                  {detailHrefPrefix && (
-                    <th className="py-3.5 px-4 sm:px-6 text-right">Aksi</th>
-                  )}
+                  <th className="py-3.5 px-4 sm:px-6 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#DCE0D5] text-sm">
@@ -337,16 +337,25 @@ export default function LaporanFilterTable({
                       <td className="py-3.5 px-4">
                         <StatusBadge statusKey={item.statusKey} />
                       </td>
-                      {detailHrefPrefix && (
-                        <td className="py-3.5 px-4 sm:px-6 text-right">
-                          <Link
-                            href={`${detailHrefPrefix}/${item.id}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#8A947D] px-3 py-1.5 text-xs font-semibold text-[#557029] hover:bg-[#EEF2E4]"
+                      <td className="py-3.5 px-4 sm:px-6 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPopOutReport(item)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE0D5] bg-[#F7F8F2] px-2.5 py-1.5 text-xs font-semibold text-[#3F561E] hover:border-[#557029] hover:bg-[#EEF2E4] transition-colors cursor-pointer"
                           >
-                            Detail &rarr;
-                          </Link>
-                        </td>
-                      )}
+                            Quick View
+                          </button>
+                          {detailHrefPrefix && (
+                            <Link
+                              href={`${detailHrefPrefix}/${item.id}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#8A947D] px-3 py-1.5 text-xs font-semibold text-[#557029] hover:bg-[#EEF2E4]"
+                            >
+                              Detail &rarr;
+                            </Link>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
@@ -379,6 +388,12 @@ export default function LaporanFilterTable({
           )}
         </div>
       )}
+
+      <ReportPopOutModal
+        report={popOutReport}
+        detailHrefPrefix={detailHrefPrefix}
+        onClose={() => setPopOutReport(null)}
+      />
     </div>
   );
 }
