@@ -1,8 +1,22 @@
 import { readBrowserCache, writeBrowserCache } from "./client-cache.js";
+import {
+  INDONESIA_PROVINCES,
+  canonicalizeProvinceName,
+  findProvinceMeta,
+} from "./indonesia-provinces.js";
 
 const REGION_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 hari
 const memoryCache = new Map();
 const inflightRequests = new Map();
+
+const STATIC_PROVINCE_LIST = INDONESIA_PROVINCES.map((prov) => ({
+  id: prov.code,
+  name: prov.name,
+  rawName: prov.name,
+  centerLat: prov.centerLat,
+  centerLng: prov.centerLng,
+  bounds: prov.bounds,
+})).sort((a, b) => a.name.localeCompare(b.name, "id"));
 
 const UPPERCASE_ACRONYMS = new Set([
   "DKI",
@@ -99,31 +113,56 @@ function normalizeMatchToken(str) {
 export function findMatchingWilayah(wilayahList = [], { province, regency } = {}) {
   if (!Array.isArray(wilayahList) || wilayahList.length === 0) return null;
 
-  const provToken = normalizeMatchToken(province?.name ?? province?.rawName ?? "");
-  const regToken = normalizeMatchToken(regency?.name ?? regency?.rawName ?? "");
-  if (!provToken && !regToken) return null;
+  const rawProv = province?.name ?? province?.rawName ?? "";
+  const metaProv = !rawProv && province?.id ? findProvinceMeta(province.id) : null;
+  const canonicalProv = canonicalizeProvinceName(rawProv || metaProv?.name || "");
+  const provLower = canonicalProv.toLowerCase();
+
+  const rawReg = String(regency?.name ?? regency?.rawName ?? "").trim();
+  const regToken = normalizeMatchToken(rawReg);
+  if (!provLower && !regToken) return null;
 
   let bestMatch = null;
   let bestScore = 0;
 
   for (const wilayah of wilayahList) {
-    const wNama = normalizeMatchToken(wilayah?.nama ?? wilayah?.nama_wilayah ?? "");
-    const wKab = normalizeMatchToken(
-      wilayah?.kabupatenKota ?? wilayah?.kabupaten_kota ?? ""
+    const canonicalWilayahProv = canonicalizeProvinceName(
+      wilayah?.nama ?? wilayah?.nama_wilayah ?? ""
     );
+    const wNamaLower = canonicalWilayahProv.toLowerCase();
+    const wNamaToken = normalizeMatchToken(
+      wilayah?.nama ?? wilayah?.nama_wilayah ?? ""
+    );
+    const rawWKab = String(
+      wilayah?.kabupatenKota ?? wilayah?.kabupaten_kota ?? ""
+    ).trim();
+    const wKab = normalizeMatchToken(rawWKab);
 
     let score = 0;
-    if (regToken && wKab) {
-      if (wKab === regToken) score += 100;
-      else if (wKab.includes(regToken) || regToken.includes(wKab)) score += 70;
+    const provinceMatched = Boolean(
+      provLower && wNamaLower && wNamaLower === provLower
+    );
+
+    if (provinceMatched) {
+      score += 40;
     }
-    if (regToken && !wKab && wNama) {
-      if (wNama === regToken) score += 80;
-      else if (wNama.includes(regToken) || regToken.includes(wNama)) score += 50;
-    }
-    if (provToken && wNama) {
-      if (wNama === provToken) score += 40;
-      else if (wNama.includes(provToken) || provToken.includes(wNama)) score += 20;
+
+    if (regToken && (!provLower || provinceMatched)) {
+      if (wKab) {
+        if (wKab === regToken) {
+          score += 100;
+          if (rawWKab.toLowerCase() === rawReg.toLowerCase()) {
+            score += 5;
+          }
+        } else if (wKab.includes(regToken) || regToken.includes(wKab)) {
+          score += 70;
+        }
+      } else if (!provLower && wNamaToken) {
+        if (wNamaToken === regToken) score += 80;
+        else if (wNamaToken.includes(regToken) || regToken.includes(wNamaToken)) {
+          score += 50;
+        }
+      }
     }
 
     if (score > bestScore) {
@@ -132,7 +171,7 @@ export function findMatchingWilayah(wilayahList = [], { province, regency } = {}
     }
   }
 
-  return bestScore >= 20 ? bestMatch : null;
+  return bestScore >= 40 ? bestMatch : null;
 }
 
 async function fetchRegionLevel(level, parentId = "") {
@@ -215,7 +254,7 @@ async function fetchRegionLevel(level, parentId = "") {
 }
 
 export async function getProvinces() {
-  return fetchRegionLevel("provinces");
+  return STATIC_PROVINCE_LIST;
 }
 
 export async function getRegencies(provinceId) {

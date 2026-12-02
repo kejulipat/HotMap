@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useMemo, useRef, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import CoordinatePicker from "@/components/map/CoordinatePicker";
 import IndonesiaRegionPicker from "@/components/ui/IndonesiaRegionPicker";
 import { createLaporanAction } from "@/lib/actions/laporan";
 import { isValidCoordinatePair, isWithinIndonesiaBounds } from "@/lib/gis";
+import { findProvinceMeta } from "@/lib/indonesia-provinces";
 import { findMatchingWilayah } from "@/lib/indonesia-regions";
 import { validateUploadFile } from "@/lib/storage";
 import {
@@ -15,12 +16,24 @@ import {
 
 const MAX_FILES = 3;
 
-export default function CreateLaporanForm({ wilayahList = [] }) {
+function revokePreviewUrls(files = []) {
+  for (const file of files) {
+    if (file?.previewUrl) {
+      URL.revokeObjectURL(file.previewUrl);
+    }
+  }
+}
+
+export default function CreateLaporanForm({
+  wilayahList = [],
+  cancelHref = "/pelapor/laporan",
+}) {
   const [state, dispatch, isPending] = useActionState(createLaporanAction, null);
 
   const [selectedWilayahId, setSelectedWilayahId] = useState(
     wilayahList[0]?.id ?? ""
   );
+  const [selectedProvinceMeta, setSelectedProvinceMeta] = useState(null);
   const [latInput, setLatInput] = useState(
     wilayahList[0]?.centerLat != null ? String(wilayahList[0].centerLat) : ""
   );
@@ -32,6 +45,18 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
   const [alamatLokasi, setAlamatLokasi] = useState("");
   const [regionMatchNote, setRegionMatchNote] = useState("");
   const fileInputRef = useRef(null);
+  const userTouchedCoordsRef = useRef(false);
+  const previewFilesRef = useRef([]);
+
+  useEffect(() => {
+    previewFilesRef.current = selectedFiles;
+  }, [selectedFiles]);
+
+  useEffect(() => {
+    return () => {
+      revokePreviewUrls(previewFilesRef.current);
+    };
+  }, []);
 
   const parsedLat = latInput.trim() === "" ? null : Number(latInput);
   const parsedLng = lngInput.trim() === "" ? null : Number(lngInput);
@@ -58,12 +83,31 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
     return null;
   }, [selectedWilayah]);
 
+  const wilayahBounds = useMemo(
+    () =>
+      selectedProvinceMeta?.bounds ??
+      findProvinceMeta(selectedWilayah?.nama)?.bounds ??
+      null,
+    [selectedProvinceMeta, selectedWilayah]
+  );
+
+  function applyDefaultCoordsIfUntouched(lat, lng) {
+    const coordsEmpty = latInput.trim() === "" && lngInput.trim() === "";
+    if (
+      (!userTouchedCoordsRef.current || coordsEmpty) &&
+      isValidCoordinatePair(lat, lng)
+    ) {
+      setLatInput(String(lat));
+      setLngInput(String(lng));
+    }
+  }
+
   function handleWilayahChange(nextId) {
     setSelectedWilayahId(nextId);
+    setSelectedProvinceMeta(null);
     const found = wilayahList.find((w) => w.id === nextId);
-    if (found && isValidCoordinatePair(found.centerLat, found.centerLng)) {
-      setLatInput(String(found.centerLat));
-      setLngInput(String(found.centerLng));
+    if (found) {
+      applyDefaultCoordsIfUntouched(found.centerLat, found.centerLng);
     }
   }
 
@@ -78,6 +122,7 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
     if (!hasAnySelection) {
       setAlamatLokasi("");
       setRegionMatchNote("");
+      setSelectedProvinceMeta(null);
       return;
     }
 
@@ -85,9 +130,24 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
       setAlamatLokasi(selection.formattedAddress);
     }
 
+    const provMeta =
+      selection?.provinceMeta ??
+      (selection?.province
+        ? findProvinceMeta(selection.province.id || selection.province.name)
+        : null);
+    setSelectedProvinceMeta(provMeta);
+
     const matched = findMatchingWilayah(wilayahList, selection);
     if (matched) {
-      handleWilayahChange(matched.id);
+      setSelectedWilayahId(matched.id);
+      const hasMatchedCenter = isValidCoordinatePair(
+        matched.centerLat,
+        matched.centerLng
+      );
+      applyDefaultCoordsIfUntouched(
+        hasMatchedCenter ? matched.centerLat : provMeta?.centerLat,
+        hasMatchedCenter ? matched.centerLng : provMeta?.centerLng
+      );
       setRegionMatchNote(
         `Wilayah pemantauan otomatis disesuaikan ke ${matched.nama}${
           matched.kabupatenKota ? ` — ${matched.kabupatenKota}` : ""
@@ -95,16 +155,22 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
       );
     } else {
       setRegionMatchNote("");
+      if (provMeta) {
+        applyDefaultCoordsIfUntouched(provMeta.centerLat, provMeta.centerLng);
+      }
     }
   }
 
   function handleMapCoordinateChange(nextLat, nextLng) {
+    userTouchedCoordsRef.current = true;
     setLatInput(String(nextLat));
     setLngInput(String(nextLng));
   }
 
   function handleFileChange(e) {
     setFileError("");
+    revokePreviewUrls(selectedFiles);
+
     const incoming = Array.from(e.target.files ?? []);
     if (incoming.length === 0) {
       setSelectedFiles([]);
@@ -122,6 +188,7 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
     for (const file of incoming) {
       const check = validateUploadFile(file);
       if (!check.valid) {
+        revokePreviewUrls(previews);
         setFileError(`${file.name}: ${check.error}`);
         e.target.value = "";
         setSelectedFiles([]);
@@ -137,7 +204,7 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
   }
 
   function handleClearFiles() {
-    selectedFiles.forEach((f) => URL.revokeObjectURL(f.previewUrl));
+    revokePreviewUrls(selectedFiles);
     setSelectedFiles([]);
     setFileError("");
     if (fileInputRef.current) {
@@ -389,6 +456,7 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
           latitude={validPair ? parsedLat : null}
           longitude={validPair ? parsedLng : null}
           wilayahCenter={wilayahCenter}
+          wilayahBounds={wilayahBounds}
           onChange={handleMapCoordinateChange}
         />
 
@@ -407,7 +475,10 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
               step="any"
               required
               value={latInput}
-              onChange={(e) => setLatInput(e.target.value)}
+              onChange={(e) => {
+                userTouchedCoordsRef.current = true;
+                setLatInput(e.target.value);
+              }}
               disabled={isPending || noWilayah}
               placeholder="-2.213600"
               className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3.5 py-2.5 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none disabled:opacity-60"
@@ -427,7 +498,10 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
               step="any"
               required
               value={lngInput}
-              onChange={(e) => setLngInput(e.target.value)}
+              onChange={(e) => {
+                userTouchedCoordsRef.current = true;
+                setLngInput(e.target.value);
+              }}
               disabled={isPending || noWilayah}
               placeholder="113.910800"
               className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3.5 py-2.5 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none disabled:opacity-60"
@@ -504,7 +578,7 @@ export default function CreateLaporanForm({ wilayahList = [] }) {
       {/* Tombol Aksi */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <Link
-          href="/pelapor/laporan"
+          href={cancelHref}
           className="rounded-lg border border-[#8A947D] bg-white px-4 py-2.5 text-xs font-semibold text-[#4A5243] hover:bg-[#F7F8F2]"
         >
           Batal

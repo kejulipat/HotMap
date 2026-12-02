@@ -6,14 +6,27 @@ import {
   ErrorBanner,
 } from "@/components/ui/SharedUI";
 import { getCurrentUserWithRole } from "@/lib/auth";
+import {
+  hasHtmlMarkup,
+  sanitizeBeritaHtml,
+  stripHtmlToText,
+} from "@/lib/html-sanitizer";
 import { fetchBeritaList } from "@/lib/normalizers";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Berita | HotMap",
+  title: "Berita",
   description: "Daftar berita dan informasi terkini terkait kebakaran hutan dan lahan.",
 };
+
+function buildBeritaExcerpt(berita, plainText, maxLength = 160) {
+  const summary = String(berita?.ringkasan ?? "").trim();
+  if (summary) return summary;
+  if (!plainText) return "";
+  if (plainText.length <= maxLength) return plainText;
+  return `${plainText.slice(0, maxLength).trimEnd()}…`;
+}
 
 export default async function BeritaPage({ searchParams }) {
   const [{ supabase, user, profile, role }, resolvedParams] = await Promise.all([
@@ -24,6 +37,22 @@ export default async function BeritaPage({ searchParams }) {
     typeof resolvedParams?.q === "string" ? resolvedParams.q.trim() : "";
 
   const { beritaList, tableReady, error } = await fetchBeritaList(supabase, 50);
+
+  const preparedBeritaList = beritaList.map((berita) => {
+    const rawContent = berita.isi ?? "";
+    const hasHtml = hasHtmlMarkup(rawContent);
+    const safeHtml = hasHtml ? sanitizeBeritaHtml(rawContent) : "";
+    const plainText = stripHtmlToText(rawContent);
+    const excerpt = buildBeritaExcerpt(berita, plainText);
+    return {
+      ...berita,
+      isi: hasHtml ? "" : rawContent,
+      hasHtml,
+      safeHtml,
+      plainText,
+      excerpt,
+    };
+  });
 
   const currentUser = user
     ? {
@@ -62,7 +91,7 @@ export default async function BeritaPage({ searchParams }) {
         />
       ) : (
         <PublicBeritaExplorer
-          beritaList={beritaList}
+          beritaList={preparedBeritaList}
           initialSearch={initialQuery}
         />
       )}

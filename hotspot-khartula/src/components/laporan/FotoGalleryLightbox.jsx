@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatDate, normalizeDate } from "@/lib/normalizers";
+import { formatDate, normalizeDate } from "@/lib/formatters";
 
 function formatBytes(bytes) {
   const num = Number(bytes ?? 0);
@@ -67,6 +67,8 @@ export default function FotoGalleryLightbox({
                 <img
                   src={foto.signedUrl}
                   alt={`Foto ${foto.jenisFoto?.replace("_", " ") || "bukti"} #${idx + 1}`}
+                  loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                 />
                 <span className="absolute bottom-2 right-2 rounded-md bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white">

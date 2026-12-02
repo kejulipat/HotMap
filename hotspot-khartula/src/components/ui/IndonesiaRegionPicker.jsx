@@ -1,13 +1,25 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import {
+  INDONESIA_PROVINCES,
+  findProvinceMeta,
+} from "@/lib/indonesia-provinces";
 import {
   formatIndonesianAddress,
   getDistricts,
-  getProvinces,
   getRegencies,
   getVillages,
 } from "@/lib/indonesia-regions";
+
+const INITIAL_PROVINCES = INDONESIA_PROVINCES.map((p) => ({
+  id: p.code,
+  name: p.name,
+  rawName: p.name,
+  centerLat: p.centerLat,
+  centerLng: p.centerLng,
+  bounds: p.bounds,
+})).sort((a, b) => a.name.localeCompare(b.name, "id"));
 
 export default function IndonesiaRegionPicker({
   depth = 4,
@@ -19,7 +31,7 @@ export default function IndonesiaRegionPicker({
   const effectiveDepth = Math.min(4, Math.max(1, Number(depth) || 4));
   const baseId = useId();
 
-  const [provinces, setProvinces] = useState([]);
+  const [provinces] = useState(INITIAL_PROVINCES);
   const [regencies, setRegencies] = useState([]);
   const [districts, setDistricts] = useState([]);
   const [villages, setVillages] = useState([]);
@@ -29,7 +41,6 @@ export default function IndonesiaRegionPicker({
   const [selectedDistrictId, setSelectedDistrictId] = useState("");
   const [selectedVillageId, setSelectedVillageId] = useState("");
 
-  const [loadingProvinces, setLoadingProvinces] = useState(true);
   const [loadingRegencies, setLoadingRegencies] = useState(false);
   const [loadingDistricts, setLoadingDistricts] = useState(false);
   const [loadingVillages, setLoadingVillages] = useState(false);
@@ -40,34 +51,17 @@ export default function IndonesiaRegionPicker({
   const districtReqRef = useRef(0);
   const villageReqRef = useRef(0);
 
-  useEffect(() => {
-    let active = true;
-    async function loadProvinces() {
-      try {
-        const list = await getProvinces();
-        if (!active) return;
-        setProvinces(list);
-        setErrorMessage("");
-      } catch (err) {
-        if (!active) return;
-        setErrorMessage(err?.message || "Gagal memuat daftar provinsi.");
-      } finally {
-        if (active) setLoadingProvinces(false);
-      }
-    }
-    loadProvinces();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   function emitSelection({ province = null, regency = null, district = null, village = null }) {
     if (typeof onSelectRegion !== "function") return;
+    const provinceMeta = province
+      ? findProvinceMeta(province.id || province.name)
+      : null;
     onSelectRegion({
       province,
       regency,
       district,
       village,
+      provinceMeta,
       formattedAddress: formatIndonesianAddress({
         province,
         regency,
@@ -273,22 +267,15 @@ export default function IndonesiaRegionPicker({
             className="flex items-center justify-between text-[11px] font-semibold text-[#4A5243] mb-1"
           >
             <span>Provinsi</span>
-            {loadingProvinces && (
-              <span className="text-[10px] font-normal text-[#557029]">
-                Memuat...
-              </span>
-            )}
           </label>
           <select
             id={`${baseId}-prov`}
-            disabled={disabled || loadingProvinces}
+            disabled={disabled}
             value={selectedProvinceId}
             onChange={(e) => handleProvinceChange(e.target.value)}
             className="w-full rounded-lg border border-[#8A947D] bg-white px-3 py-2 text-xs sm:text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none disabled:opacity-60"
           >
-            <option value="">
-              {loadingProvinces ? "Memuat provinsi..." : "-- Pilih Provinsi --"}
-            </option>
+            <option value="">-- Pilih Provinsi --</option>
             {provinces.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}

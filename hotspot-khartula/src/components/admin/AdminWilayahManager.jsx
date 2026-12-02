@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState, useTransition } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import {
   createWilayahAction,
   deleteWilayahAction,
@@ -8,12 +8,13 @@ import {
 } from "@/lib/actions/wilayah";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import IndonesiaRegionPicker from "@/components/ui/IndonesiaRegionPicker";
+import { formatDate, normalizeDate, parseCoord } from "@/lib/formatters";
 import {
   formatCoordinates,
   isValidCoordinatePair,
   isWithinIndonesiaBounds,
 } from "@/lib/gis";
-import { formatDate, normalizeDate, parseCoord } from "@/lib/normalizers";
+import { findProvinceMeta } from "@/lib/indonesia-provinces";
 
 function WilayahForm({ editingItem, isBusy, onSubmitAction }) {
   const [namaWilayah, setNamaWilayah] = useState(
@@ -22,10 +23,25 @@ function WilayahForm({ editingItem, isBusy, onSubmitAction }) {
   const [kabupatenKota, setKabupatenKota] = useState(
     () => editingItem?.kabupaten_kota ?? ""
   );
+  const [centerLat, setCenterLat] = useState(() =>
+    editingItem?.center_lat != null ? String(editingItem.center_lat) : ""
+  );
+  const [centerLng, setCenterLng] = useState(() =>
+    editingItem?.center_lng != null ? String(editingItem.center_lng) : ""
+  );
+  const coordsManuallyEditedRef = useRef(Boolean(editingItem));
 
   function handleRegionSelect(selection) {
     if (selection?.province?.name) {
       setNamaWilayah(selection.province.name);
+      const meta =
+        selection.provinceMeta ?? findProvinceMeta(selection.province.name);
+      const coordsEmpty =
+        centerLat.trim() === "" && centerLng.trim() === "";
+      if (meta && (!coordsManuallyEditedRef.current || coordsEmpty)) {
+        setCenterLat(String(meta.centerLat));
+        setCenterLng(String(meta.centerLng));
+      }
     }
     if (selection?.regency?.name) {
       setKabupatenKota(selection.regency.name);
@@ -109,7 +125,11 @@ function WilayahForm({ editingItem, isBusy, onSubmitAction }) {
           step="any"
           required
           disabled={isBusy}
-          defaultValue={editingItem?.center_lat ?? ""}
+          value={centerLat}
+          onChange={(e) => {
+            coordsManuallyEditedRef.current = true;
+            setCenterLat(e.target.value);
+          }}
           placeholder="0.2082"
           className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
         />
@@ -129,7 +149,11 @@ function WilayahForm({ editingItem, isBusy, onSubmitAction }) {
           step="any"
           required
           disabled={isBusy}
-          defaultValue={editingItem?.center_lng ?? ""}
+          value={centerLng}
+          onChange={(e) => {
+            coordsManuallyEditedRef.current = true;
+            setCenterLng(e.target.value);
+          }}
           placeholder="102.1654"
           className="w-full rounded-lg border border-[#8A947D] bg-[#F7F8F2] px-3 py-2 font-mono text-sm text-[#2C3325] focus:border-[#557029] focus:outline-none"
         />
@@ -160,7 +184,14 @@ export default function AdminWilayahManager({ wilayahList = [] }) {
   const [isDeleting, startDeleteTransition] = useTransition();
 
   const [createState, createDispatch, isCreating] = useActionState(
-    createWilayahAction,
+    async (prevState, formData) => {
+      const res = await createWilayahAction(prevState, formData);
+      const prevNonce = prevState?._resetNonce ?? 0;
+      if (res?.success) {
+        return { ...res, _resetNonce: prevNonce + 1 };
+      }
+      return { ...res, _resetNonce: prevNonce };
+    },
     null
   );
   const [updateState, updateDispatch, isUpdating] = useActionState(
@@ -245,7 +276,11 @@ export default function AdminWilayahManager({ wilayahList = [] }) {
         </div>
 
         <WilayahForm
-          key={editingItem?.id ?? "create-wilayah"}
+          key={
+            editingItem?.id
+              ? `edit-${editingItem.id}`
+              : `create-wilayah-${createState?._resetNonce ?? 0}`
+          }
           editingItem={editingItem}
           isBusy={isBusy}
           onSubmitAction={editingItem ? updateDispatch : createDispatch}

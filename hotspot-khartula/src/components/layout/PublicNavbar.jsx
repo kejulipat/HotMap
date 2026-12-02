@@ -69,7 +69,6 @@ export default function PublicNavbar({ currentUser = null }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  prefetch={true}
                   className={`rounded-sm px-3.5 py-2 transition-colors ${
                     active
                       ? "border border-white/40 bg-white/18 text-white font-semibold"
@@ -165,7 +164,6 @@ export default function PublicNavbar({ currentUser = null }) {
                 <Link
                   key={item.href}
                   href={item.href}
-                  prefetch={true}
                   onClick={() => setMobileOpen(false)}
                   className={`block rounded-sm px-3.5 py-2.5 text-sm font-medium ${
                     active

@@ -7,7 +7,7 @@ import {
   getGoogleMapsUrl,
   getOsmUrl,
 } from "@/lib/gis";
-import { formatDate, isValidLatLng, normalizeDate } from "@/lib/normalizers";
+import { formatDate, isValidLatLng, normalizeDate } from "@/lib/formatters";
 import { getJenisKejadianLabel, getKeparahanMeta } from "@/lib/workflow";
 
 export default function LaporanDetailView({

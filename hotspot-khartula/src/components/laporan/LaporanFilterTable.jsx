@@ -5,7 +5,8 @@ import Link from "next/link";
 import ReportPopOutModal from "@/components/ui/ReportPopOutModal";
 import { EmptyState, StatusBadge } from "@/components/ui/SharedUI";
 import { formatCoordinates } from "@/lib/gis";
-import { STATUS_META, formatDate } from "@/lib/normalizers";
+import { STATUS_META, formatDate } from "@/lib/formatters";
+import { INDONESIA_PROVINCE_NAMES } from "@/lib/indonesia-provinces";
 import { TINGKAT_KEPARAHAN_OPTIONS, getKeparahanMeta } from "@/lib/workflow";
 
 const PAGE_SIZE = 15;
@@ -32,11 +33,14 @@ export default function LaporanFilterTable({
   const [popOutReport, setPopOutReport] = useState(null);
 
   const wilayahOptions = useMemo(() => {
-    const names = new Set(wilayahList.map((w) => w.nama).filter(Boolean));
+    const names = new Set(INDONESIA_PROVINCE_NAMES);
+    for (const w of wilayahList) {
+      if (w?.nama) names.add(w.nama);
+    }
     for (const item of laporanList) {
       if (item.wilayah) names.add(item.wilayah);
     }
-    return Array.from(names).sort((a, b) => a.localeCompare(b));
+    return Array.from(names).sort((a, b) => a.localeCompare(b, "id"));
   }, [wilayahList, laporanList]);
 
   const filtered = useMemo(() => {
@@ -150,10 +154,14 @@ export default function LaporanFilterTable({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
           <div className="lg:col-span-3">
-            <label className="block text-[11px] font-semibold text-[#6B7263] mb-1">
+            <label
+              htmlFor="laporan-filter-search"
+              className="block text-[11px] font-semibold text-[#6B7263] mb-1"
+            >
               Pencarian
             </label>
             <input
+              id="laporan-filter-search"
               type="search"
               value={search}
               onChange={(e) => {
@@ -166,10 +174,14 @@ export default function LaporanFilterTable({
           </div>
 
           <div className="lg:col-span-2">
-            <label className="block text-[11px] font-semibold text-[#6B7263] mb-1">
+            <label
+              htmlFor="laporan-filter-wilayah"
+              className="block text-[11px] font-semibold text-[#6B7263] mb-1"
+            >
               Wilayah
             </label>
             <select
+              id="laporan-filter-wilayah"
               value={wilayahFilter}
               onChange={(e) => {
                 setWilayahFilter(e.target.value);
@@ -187,10 +199,14 @@ export default function LaporanFilterTable({
           </div>
 
           <div className="lg:col-span-2">
-            <label className="block text-[11px] font-semibold text-[#6B7263] mb-1">
+            <label
+              htmlFor="laporan-filter-status"
+              className="block text-[11px] font-semibold text-[#6B7263] mb-1"
+            >
               Status
             </label>
             <select
+              id="laporan-filter-status"
               value={statusFilter}
               onChange={(e) => {
                 setStatusFilter(e.target.value);
@@ -208,10 +224,14 @@ export default function LaporanFilterTable({
           </div>
 
           <div className="lg:col-span-2">
-            <label className="block text-[11px] font-semibold text-[#6B7263] mb-1">
+            <label
+              htmlFor="laporan-filter-prioritas"
+              className="block text-[11px] font-semibold text-[#6B7263] mb-1"
+            >
               Prioritas
             </label>
             <select
+              id="laporan-filter-prioritas"
               value={prioritasFilter}
               onChange={(e) => {
                 setPrioritasFilter(e.target.value);
@@ -230,10 +250,14 @@ export default function LaporanFilterTable({
 
           <div className="lg:col-span-3 grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-[11px] font-semibold text-[#6B7263] mb-1">
+              <label
+                htmlFor="laporan-filter-start-date"
+                className="block text-[11px] font-semibold text-[#6B7263] mb-1"
+              >
                 Dari
               </label>
               <input
+                id="laporan-filter-start-date"
                 type="date"
                 value={startDate}
                 onChange={(e) => {
@@ -244,10 +268,14 @@ export default function LaporanFilterTable({
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-[#6B7263] mb-1">
+              <label
+                htmlFor="laporan-filter-end-date"
+                className="block text-[11px] font-semibold text-[#6B7263] mb-1"
+              >
                 Sampai
               </label>
               <input
+                id="laporan-filter-end-date"
                 type="date"
                 value={endDate}
                 onChange={(e) => {

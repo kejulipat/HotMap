@@ -2,6 +2,7 @@ import PublicShell from "@/components/layout/PublicShell";
 import PetaLaporanExplorer from "@/components/map/PetaLaporanExplorer";
 import { Breadcrumb, ErrorBanner } from "@/components/ui/SharedUI";
 import { getCurrentUserWithRole } from "@/lib/auth";
+import { isVerifiedMapStatus } from "@/lib/gis";
 import {
   fetchLaporanFotosByIds,
   fetchNormalizedDataset,
@@ -10,18 +11,21 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Peta Karhutla | HotMap",
+  title: "Peta Karhutla",
   description:
     "Peta GIS interaktif pemantauan sebaran laporan kejadian kebakaran hutan dan lahan dari masyarakat.",
 };
 
 export default async function PublicPetaPage() {
   const { supabase, user, profile, role } = await getCurrentUserWithRole();
-  const dataset = await fetchNormalizedDataset(supabase, { limit: 200 });
-  const fotoByLaporanId = await fetchLaporanFotosByIds(
-    supabase,
-    dataset.laporanList.map((item) => item.id)
-  );
+  const dataset = await fetchNormalizedDataset(supabase, {
+    limit: 200,
+    beritaLimit: 0,
+  });
+  const verifiedIds = dataset.laporanList
+    .filter((item) => isVerifiedMapStatus(item.statusKey))
+    .map((item) => item.id);
+  const fotoByLaporanId = await fetchLaporanFotosByIds(supabase, verifiedIds);
 
   const currentUser = user
     ? {

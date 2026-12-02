@@ -1,4 +1,14 @@
 import { NextResponse } from "next/server";
+import {
+  getDistricts,
+  getProvinces,
+  getRegencies,
+  getVillages,
+} from "idn-area-data";
+import {
+  INDONESIA_PROVINCES,
+  canonicalizeProvinceName,
+} from "@/lib/indonesia-provinces";
 
 const ALLOWED_LEVELS = new Set([
   "provinces",
@@ -10,73 +20,170 @@ const ALLOWED_LEVELS = new Set([
 const PARENT_ID_PATTERN = /^[0-9.]+$/;
 const FETCH_TIMEOUT_MS = 7000;
 
-const EMSIFA_BASE = "https://www.emsifa.com/api-wilayah-indonesia/api";
 const WILAYAH_ID_BASE = "https://wilayah.id/api";
 
-/**
- * Fallback 38 provinsi resmi Republik Indonesia jika API eksternal sedang tidak dapat dijangkau
- * agar formulir pelaporan dan manajemen wilayah tetap dapat digunakan saat demo/offline.
- */
-const FALLBACK_PROVINCES = [
-  { id: "11", name: "ACEH" },
-  { id: "12", name: "SUMATERA UTARA" },
-  { id: "13", name: "SUMATERA BARAT" },
-  { id: "14", name: "RIAU" },
-  { id: "15", name: "JAMBI" },
-  { id: "16", name: "SUMATERA SELATAN" },
-  { id: "17", name: "BENGKULU" },
-  { id: "18", name: "LAMPUNG" },
-  { id: "19", name: "KEPULAUAN BANGKA BELITUNG" },
-  { id: "21", name: "KEPULAUAN RIAU" },
-  { id: "31", name: "DKI JAKARTA" },
-  { id: "32", name: "JAWA BARAT" },
-  { id: "33", name: "JAWA TENGAH" },
-  { id: "34", name: "DI YOGYAKARTA" },
-  { id: "35", name: "JAWA TIMUR" },
-  { id: "36", name: "BANTEN" },
-  { id: "51", name: "BALI" },
-  { id: "52", name: "NUSA TENGGARA BARAT" },
-  { id: "53", name: "NUSA TENGGARA TIMUR" },
-  { id: "61", name: "KALIMANTAN BARAT" },
-  { id: "62", name: "KALIMANTAN TENGAH" },
-  { id: "63", name: "KALIMANTAN SELATAN" },
-  { id: "64", name: "KALIMANTAN TIMUR" },
-  { id: "65", name: "KALIMANTAN UTARA" },
-  { id: "71", name: "SULAWESI UTARA" },
-  { id: "72", name: "SULAWESI TENGAH" },
-  { id: "73", name: "SULAWESI SELATAN" },
-  { id: "74", name: "SULAWESI TENGGARA" },
-  { id: "75", name: "GORONTALO" },
-  { id: "76", name: "SULAWESI BARAT" },
-  { id: "81", name: "MALUKU" },
-  { id: "82", name: "MALUKU UTARA" },
-  { id: "91", name: "PAPUA" },
-  { id: "92", name: "PAPUA BARAT" },
-  { id: "93", name: "PAPUA SELATAN" },
-  { id: "94", name: "PAPUA TENGAH" },
-  { id: "95", name: "PAPUA PEGUNUNGAN" },
-  { id: "96", name: "PAPUA BARAT DAYA" },
-];
+const OFFLINE_CACHE_HEADERS = {
+  "Cache-Control":
+    "public, max-age=86400, s-maxage=604800, stale-while-revalidate=2592000",
+};
 
-function formatWilayahIdCode(level, rawParentId) {
-  if (!rawParentId) return "";
-  if (rawParentId.includes(".")) return rawParentId;
-  const digits = rawParentId.replace(/\D/g, "");
-  if (level === "regencies") return digits.slice(0, 2);
-  if (level === "districts" && digits.length >= 4) {
+/**
+ * Fallback darurat 38 provinsi resmi Republik Indonesia jika `idn-area-data`
+ * dan API eksternal sama-sama gagal diakses.
+ */
+const FALLBACK_PROVINCES = INDONESIA_PROVINCES.map((prov) => ({
+  id: prov.code,
+  name: prov.name,
+}));
+
+// Cache module-level malas (lazy) per server instance agar lookup berulang ~0ms
+let provincesCachePromise = null;
+let regenciesByProvPromise = null;
+let districtsByRegPromise = null;
+let villagesByDistPromise = null;
+
+function normalizeParentCode(level, rawParentId) {
+  const digits = String(rawParentId ?? "").replace(/\D/g, "");
+  if (level === "regencies" && digits.length === 2) {
+    return digits;
+  }
+  if (level === "districts" && digits.length === 4) {
     return `${digits.slice(0, 2)}.${digits.slice(2, 4)}`;
   }
-  if (level === "villages" && digits.length >= 6) {
+  if (level === "villages" && digits.length === 6) {
     return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4, 6)}`;
   }
-  return digits;
+  return "";
 }
 
-function formatEmsifaParentId(rawParentId) {
-  return String(rawParentId ?? "").replace(/\./g, "");
+function appendToGroupMap(map, key, item) {
+  if (!key) return;
+  let bucket = map.get(key);
+  if (!bucket) {
+    bucket = [];
+    map.set(key, bucket);
+  }
+  bucket.push(item);
 }
 
-function normalizeItems(rawPayload) {
+function getCachedProvinces() {
+  if (!provincesCachePromise) {
+    provincesCachePromise = getProvinces()
+      .then((rows) =>
+        (Array.isArray(rows) ? rows : [])
+          .map((item) => {
+            const id = String(item?.code ?? "").trim();
+            const name = canonicalizeProvinceName(item?.name ?? "");
+            if (!id || !name) return null;
+            return { id, name };
+          })
+          .filter(Boolean)
+      )
+      .catch((err) => {
+        provincesCachePromise = null;
+        throw err;
+      });
+  }
+  return provincesCachePromise;
+}
+
+function getCachedRegenciesMap() {
+  if (!regenciesByProvPromise) {
+    regenciesByProvPromise = getRegencies()
+      .then((rows) => {
+        const map = new Map();
+        for (const item of Array.isArray(rows) ? rows : []) {
+          const id = String(item?.code ?? "").trim();
+          const name = String(item?.name ?? "").trim();
+          const parentKey = String(item?.province_code ?? "").trim();
+          if (id && name && parentKey) {
+            appendToGroupMap(map, parentKey, { id, name });
+          }
+        }
+        return map;
+      })
+      .catch((err) => {
+        regenciesByProvPromise = null;
+        throw err;
+      });
+  }
+  return regenciesByProvPromise;
+}
+
+function getCachedDistrictsMap() {
+  if (!districtsByRegPromise) {
+    districtsByRegPromise = getDistricts()
+      .then((rows) => {
+        const map = new Map();
+        for (const item of Array.isArray(rows) ? rows : []) {
+          const id = String(item?.code ?? "").trim();
+          const name = String(item?.name ?? "").trim();
+          const parentKey = String(item?.regency_code ?? "").trim();
+          if (id && name && parentKey) {
+            appendToGroupMap(map, parentKey, { id, name });
+          }
+        }
+        return map;
+      })
+      .catch((err) => {
+        districtsByRegPromise = null;
+        throw err;
+      });
+  }
+  return districtsByRegPromise;
+}
+
+function getCachedVillagesMap() {
+  if (!villagesByDistPromise) {
+    villagesByDistPromise = getVillages()
+      .then((rows) => {
+        const map = new Map();
+        for (const item of Array.isArray(rows) ? rows : []) {
+          const id = String(item?.code ?? "").trim();
+          const name = String(item?.name ?? "").trim();
+          const parentKey = String(item?.district_code ?? "").trim();
+          if (id && name && parentKey) {
+            appendToGroupMap(map, parentKey, { id, name });
+          }
+        }
+        return map;
+      })
+      .catch((err) => {
+        villagesByDistPromise = null;
+        throw err;
+      });
+  }
+  return villagesByDistPromise;
+}
+
+async function queryIdnAreaData(level, parentId) {
+  if (level === "provinces") {
+    const provinces = await getCachedProvinces();
+    return provinces.length > 0 ? provinces : null;
+  }
+
+  const normalizedParent = normalizeParentCode(level, parentId);
+  const map =
+    level === "regencies"
+      ? await getCachedRegenciesMap()
+      : level === "districts"
+      ? await getCachedDistrictsMap()
+      : await getCachedVillagesMap();
+
+  if (map.size === 0) return null;
+  if (!normalizedParent) return [];
+  return map.get(normalizedParent) ?? [];
+}
+
+function formatWilayahIdCode(level, rawParentId) {
+  const normalized = normalizeParentCode(level, rawParentId);
+  if (normalized) return normalized;
+  if (!rawParentId) return "";
+  if (rawParentId.includes(".")) return rawParentId;
+  return String(rawParentId).replace(/\D/g, "");
+}
+
+function normalizeItems(rawPayload, isProvince = false) {
   const list = Array.isArray(rawPayload)
     ? rawPayload
     : Array.isArray(rawPayload?.data)
@@ -86,7 +193,8 @@ function normalizeItems(rawPayload) {
   return list
     .map((item) => {
       const id = String(item?.id ?? item?.code ?? "").trim();
-      const name = String(item?.name ?? item?.nama ?? "").trim();
+      const rawName = String(item?.name ?? item?.nama ?? "").trim();
+      const name = isProvince ? canonicalizeProvinceName(rawName) : rawName;
       if (!id || !name) return null;
       return { id, name };
     })
@@ -145,13 +253,22 @@ export async function GET(request) {
     );
   }
 
-  const emsifaPath =
-    level === "provinces"
-      ? `${EMSIFA_BASE}/provinces.json`
-      : `${EMSIFA_BASE}/${level}/${encodeURIComponent(
-          formatEmsifaParentId(parentId)
-        )}.json`;
+  // Sumber primer offline-first: idn-area-data
+  try {
+    const localData = await queryIdnAreaData(level, parentId);
+    if (Array.isArray(localData)) {
+      return NextResponse.json(localData, {
+        headers: {
+          ...OFFLINE_CACHE_HEADERS,
+          "X-Wilayah-Source": "idn-area-data",
+        },
+      });
+    }
+  } catch {
+    // Lanjut ke fallback darurat wilayah.id
+  }
 
+  // Fallback darurat: wilayah.id
   const wilayahIdPath =
     level === "provinces"
       ? `${WILAYAH_ID_BASE}/provinces.json`
@@ -159,34 +276,19 @@ export async function GET(request) {
           formatWilayahIdCode(level, parentId)
         )}.json`;
 
-  const cacheHeaders = {
-    "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=604800",
-  };
-
-  // Sumber primer: emsifa api-wilayah-indonesia
-  try {
-    const primaryData = await fetchJsonWithTimeout(emsifaPath);
-    const normalized = normalizeItems(primaryData);
-    if (normalized.length > 0) {
-      return NextResponse.json(normalized, {
-        headers: { ...cacheHeaders, "X-Wilayah-Source": "emsifa" },
-      });
-    }
-  } catch {
-    // Lanjut ke sumber sekunder
-  }
-
-  // Sumber sekunder: wilayah.id
   try {
     const secondaryData = await fetchJsonWithTimeout(wilayahIdPath);
-    const normalized = normalizeItems(secondaryData);
+    const normalized = normalizeItems(secondaryData, level === "provinces");
     if (normalized.length > 0) {
       return NextResponse.json(normalized, {
-        headers: { ...cacheHeaders, "X-Wilayah-Source": "wilayah.id" },
+        headers: {
+          ...OFFLINE_CACHE_HEADERS,
+          "X-Wilayah-Source": "wilayah.id",
+        },
       });
     }
   } catch {
-    // Lanjut ke fallback offline bila level provinces
+    // Lanjut ke fallback statis jika level provinces
   }
 
   if (level === "provinces") {

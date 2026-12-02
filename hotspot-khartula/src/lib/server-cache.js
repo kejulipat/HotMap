@@ -6,14 +6,11 @@
 
 const GLOBAL_CACHE_KEY = "__hotmapServerCache_v1";
 
-export const AUTH_CACHE_TTL_MS = 60_000;
 export const DATA_CACHE_TTL_MS = 60_000;
 
 function getCacheStore() {
   if (!globalThis[GLOBAL_CACHE_KEY]) {
     globalThis[GLOBAL_CACHE_KEY] = {
-      authMap: new Map(),
-      authInflight: new Map(),
       dataMap: new Map(),
       dataInflight: new Map(),
     };
@@ -75,31 +72,6 @@ export function extractSupabaseAuthFingerprint(cookiesList = []) {
   return `sb:${hashStringSync(raw)}:${raw.length}`;
 }
 
-export function getCachedAuth(fingerprint) {
-  if (!fingerprint) return null;
-  const { authMap } = getCacheStore();
-  const entry = authMap.get(fingerprint);
-  if (!entry) return null;
-  if (entry.expiresAt <= Date.now()) {
-    authMap.delete(fingerprint);
-    return null;
-  }
-  return entry.value;
-}
-
-export function setCachedAuth(fingerprint, value, ttlMs = AUTH_CACHE_TTL_MS) {
-  if (!fingerprint || !value) return;
-  const { authMap } = getCacheStore();
-  if (authMap.size > 200) {
-    const oldestKey = authMap.keys().next().value;
-    if (oldestKey) authMap.delete(oldestKey);
-  }
-  authMap.set(fingerprint, {
-    value,
-    expiresAt: Date.now() + ttlMs,
-  });
-}
-
 /**
  * Membaca dari cache TTL atau menjalankan `fetcher` dengan deduplikasi Promise in-flight.
  */
@@ -111,8 +83,8 @@ export async function readCachedOrFetch(
   shouldCache = () => true
 ) {
   const store = getCacheStore();
-  const map = kind === "auth" ? store.authMap : store.dataMap;
-  const inflight = kind === "auth" ? store.authInflight : store.dataInflight;
+  const map = store.dataMap;
+  const inflight = store.dataInflight;
 
   const existing = map.get(key);
   if (existing && existing.expiresAt > Date.now()) {
@@ -150,12 +122,8 @@ export async function readCachedOrFetch(
 /**
  * Menghapus cache server saat terjadi login/logout atau mutasi data (CRUD berita/laporan).
  */
-export function invalidateHotmapCache({ auth = false, data = true } = {}) {
+export function invalidateHotmapCache({ data = true } = {}) {
   const store = getCacheStore();
-  if (auth) {
-    store.authMap.clear();
-    store.authInflight.clear();
-  }
   if (data) {
     store.dataMap.clear();
     store.dataInflight.clear();

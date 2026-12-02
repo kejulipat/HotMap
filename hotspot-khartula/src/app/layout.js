@@ -24,10 +24,43 @@ const geistMono = Geist_Mono({
   display: "swap",
 });
 
+function resolveSiteUrl() {
+  const raw =
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    (process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : null) ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null) ||
+    "http://localhost:3000";
+  try {
+    return new URL(raw);
+  } catch {
+    return new URL("http://localhost:3000");
+  }
+}
+
 export const metadata = {
-  title: "HotMap | SIPKARHUTLA — Sistem Informasi Karhutla",
+  metadataBase: resolveSiteUrl(),
+  title: {
+    default: "HotMap | SIPKARHUTLA — Sistem Informasi Karhutla",
+    template: "%s | HotMap",
+  },
   description:
     "Pantau titik karhutla di seluruh wilayah, dari laporan warga sampai penanganan selesai.",
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    siteName: "HotMap — SIPKARHUTLA",
+    title: "HotMap | SIPKARHUTLA — Sistem Informasi Karhutla",
+    description:
+      "Pantau titik karhutla di seluruh wilayah, dari laporan warga sampai penanganan selesai.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "HotMap | SIPKARHUTLA — Sistem Informasi Karhutla",
+    description:
+      "Pantau titik karhutla di seluruh wilayah, dari laporan warga sampai penanganan selesai.",
+  },
 };
 
 export default function RootLayout({ children }) {

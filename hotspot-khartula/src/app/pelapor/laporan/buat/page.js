@@ -2,7 +2,7 @@ import Link from "next/link";
 import CreateLaporanForm from "@/components/laporan/CreateLaporanForm";
 import { ErrorBanner } from "@/components/ui/SharedUI";
 import { requireRole } from "@/lib/auth";
-import { parseCoord } from "@/lib/normalizers";
+import { parseCoord } from "@/lib/formatters";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,11 @@ export const metadata = {
 };
 
 export default async function BuatLaporanPage() {
-  const { supabase } = await requireRole(["pelapor", "admin"]);
+  const { supabase, role } = await requireRole(["pelapor", "admin"]);
+  const backHref = role === "admin" ? "/admin/laporan" : "/pelapor/laporan";
+  const backLabel =
+    role === "admin" ? "Kembali ke Kelola Laporan" : "Kembali ke Laporan Saya";
+
   const { data: wilayahData, error } = await supabase
     .from("wilayah")
     .select("id, nama_wilayah, kabupaten_kota, center_lat, center_lng")
@@ -40,10 +44,10 @@ export default async function BuatLaporanPage() {
           </p>
         </div>
         <Link
-          href="/pelapor/laporan"
+          href={backHref}
           className="text-xs font-semibold text-[#557029] hover:underline"
         >
-          &larr; Kembali ke Laporan Saya
+          &larr; {backLabel}
         </Link>
       </div>
 
@@ -51,7 +55,7 @@ export default async function BuatLaporanPage() {
         <ErrorBanner message="Gagal memuat daftar wilayah dari database." />
       )}
 
-      <CreateLaporanForm wilayahList={wilayahList} />
+      <CreateLaporanForm wilayahList={wilayahList} cancelHref={backHref} />
     </div>
   );
 }

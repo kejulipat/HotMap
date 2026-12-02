@@ -3,7 +3,7 @@
 import { useActionState, useMemo, useState } from "react";
 import { adminUpdateUserAction } from "@/lib/actions/users";
 import { ROLE_LABELS, normalizeRole } from "@/lib/workflow";
-import { formatDate, normalizeDate } from "@/lib/normalizers";
+import { formatDate, normalizeDate } from "@/lib/formatters";
 
 export default function AdminUsersManager({
   profiles = [],

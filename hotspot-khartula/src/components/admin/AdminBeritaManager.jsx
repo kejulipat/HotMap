@@ -7,7 +7,7 @@ import {
   deleteBeritaAction,
   updateBeritaAction,
 } from "@/lib/actions/berita";
-import { formatDate } from "@/lib/normalizers";
+import { formatDate } from "@/lib/formatters";
 import { validateUploadFile } from "@/lib/storage";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import TinyMceEditor from "@/components/admin/TinyMceEditor";

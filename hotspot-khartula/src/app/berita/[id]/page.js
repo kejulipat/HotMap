@@ -1,4 +1,7 @@
+import { cache } from "react";
+import Image from "next/image";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import PublicShell from "@/components/layout/PublicShell";
 import {
   Breadcrumb,
@@ -6,34 +9,113 @@ import {
   ErrorBanner,
 } from "@/components/ui/SharedUI";
 import { getCurrentUserWithRole } from "@/lib/auth";
-import { hasHtmlMarkup, sanitizeBeritaHtml } from "@/lib/html-sanitizer";
-import { fetchBeritaById, formatDate } from "@/lib/normalizers";
+import { formatDate } from "@/lib/formatters";
+import {
+  hasHtmlMarkup,
+  sanitizeBeritaHtml,
+  stripHtmlToText,
+} from "@/lib/html-sanitizer";
+import { fetchBeritaById } from "@/lib/normalizers";
 
 export const dynamic = "force-dynamic";
 
+function safeDecodeId(rawId) {
+  try {
+    return decodeURIComponent(rawId);
+  } catch {
+    return rawId;
+  }
+}
+
+const getCachedBeritaDetail = cache(async (decodedId) => {
+  const session = await getCurrentUserWithRole();
+  const result = await fetchBeritaById(session.supabase, decodedId);
+  return { session, ...result };
+});
+
+function canUseNextImage(url) {
+  if (!url || typeof url !== "string") return false;
+  if (url.startsWith("/") && !url.startsWith("//")) return true;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" && parsed.hostname.endsWith(".supabase.co")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function generateMetadata({ params }) {
   const { id } = await params;
+  const decodedId = safeDecodeId(id);
+  const { session, berita, tableReady, error } =
+    await getCachedBeritaDetail(decodedId);
+
+  const isAdmin = Boolean(session.user && session.role === "admin");
+  const visibleBerita =
+    berita && (berita.status === "published" || isAdmin) ? berita : null;
+
+  if (!visibleBerita) {
+    if (tableReady && !error) {
+      notFound();
+    }
+    return {
+      title: "Berita Tidak Ditemukan",
+      description:
+        "Artikel berita yang Anda cari tidak tersedia, belum dipublikasikan, atau sudah dihapus.",
+    };
+  }
+
+  const rawSummary = String(visibleBerita.ringkasan ?? "").trim();
+  const plainBody = stripHtmlToText(visibleBerita.isi ?? "");
+  const excerpt =
+    plainBody.length > 160
+      ? `${plainBody.slice(0, 160).trimEnd()}…`
+      : plainBody;
+  const description =
+    rawSummary ||
+    excerpt ||
+    "Informasi lengkap berita kebakaran hutan dan lahan.";
+
   return {
-    title: `Detail Berita (${id}) | HotMap`,
-    description: "Informasi lengkap berita kebakaran hutan dan lahan.",
+    title: visibleBerita.judul,
+    description,
+    openGraph: {
+      title: visibleBerita.judul,
+      description,
+      type: "article",
+      ...(visibleBerita.gambarUrl
+        ? {
+            images: [
+              {
+                url: visibleBerita.gambarUrl,
+                alt: visibleBerita.judul,
+              },
+            ],
+          }
+        : {}),
+    },
   };
 }
 
 export default async function DetailBeritaPage({ params }) {
   const { id } = await params;
-  const decodedId = decodeURIComponent(id);
+  const decodedId = safeDecodeId(id);
 
-  const { supabase, user, profile, role } = await getCurrentUserWithRole();
-  const { berita, tableReady, error } = await fetchBeritaById(
-    supabase,
-    decodedId
-  );
+  const { session, berita, tableReady, error } =
+    await getCachedBeritaDetail(decodedId);
+  const { user, profile, role } = session;
 
   const isAdmin = Boolean(user && role === "admin");
   const visibleBerita =
     berita && (berita.status === "published" || isAdmin)
       ? berita
       : null;
+
+  if (tableReady && !error && !visibleBerita) {
+    notFound();
+  }
 
   const currentUser = user
     ? {
@@ -117,12 +199,25 @@ export default async function DetailBeritaPage({ params }) {
           </header>
 
           {visibleBerita.gambarUrl && (
-            <div
-              className="h-64 w-full rounded-xl bg-cover bg-center border border-[#DCE0D5]"
-              style={{
-                backgroundImage: `url("${encodeURI(visibleBerita.gambarUrl)}")`,
-              }}
-            />
+            <div className="relative h-64 w-full overflow-hidden rounded-xl border border-[#DCE0D5] bg-[#EEF2E4]">
+              {canUseNextImage(visibleBerita.gambarUrl) ? (
+                <Image
+                  src={visibleBerita.gambarUrl}
+                  alt={visibleBerita.judul}
+                  fill
+                  sizes="(max-width: 768px) 100vw, 768px"
+                  className="object-cover"
+                />
+              ) : (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={visibleBerita.gambarUrl}
+                  alt={visibleBerita.judul}
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+              )}
+            </div>
           )}
 
           {!visibleBerita.isi ? (

@@ -2,7 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { updatePenangananPetugasAction } from "@/lib/actions/laporan";
-import { STATUS_META } from "@/lib/normalizers";
+import { STATUS_META } from "@/lib/formatters";
 import { validateUploadFile } from "@/lib/storage";
 import { PETUGAS_ALLOWED_TRANSITIONS } from "@/lib/workflow";
 

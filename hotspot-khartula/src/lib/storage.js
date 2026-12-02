@@ -170,6 +170,7 @@ export async function uploadBeritaImage(supabase, userId, file) {
     .upload(storagePath, file, {
       contentType: check.mimeType,
       upsert: false,
+      cacheControl: "31536000",
     });
 
   if (error) {
@@ -213,6 +214,7 @@ export async function uploadLaporanEvidence(supabase, userId, laporanId, file) {
     .upload(storagePath, file, {
       contentType: check.mimeType,
       upsert: false,
+      cacheControl: "31536000",
     });
 
   if (error) {

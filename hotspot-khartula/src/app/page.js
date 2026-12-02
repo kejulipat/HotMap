@@ -1,11 +1,17 @@
 import LandingExplorer from "@/components/landing/LandingExplorer";
 import { getCurrentUserWithRole } from "@/lib/auth";
-import { fetchNormalizedDataset } from "@/lib/normalizers";
+import { isVerifiedMapStatus } from "@/lib/gis";
+import {
+  fetchLaporanFotosByIds,
+  fetchNormalizedDataset,
+} from "@/lib/normalizers";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "HotMap | Pemantauan Kebakaran Hutan & Lahan",
+  title: {
+    absolute: "HotMap | Pemantauan Kebakaran Hutan & Lahan",
+  },
   description:
     "Pantau titik karhutla di seluruh wilayah, dari laporan warga sampai penanganan selesai.",
 };
@@ -16,6 +22,11 @@ export default async function LandingPage() {
     limit: 100,
     beritaLimit: 3,
   });
+
+  const verifiedIds = dataset.laporanList
+    .filter((item) => isVerifiedMapStatus(item.statusKey))
+    .map((item) => item.id);
+  const fotoByLaporanId = await fetchLaporanFotosByIds(supabase, verifiedIds);
 
   const currentUser = user
     ? {
@@ -31,6 +42,7 @@ export default async function LandingPage() {
       initialLaporan={dataset.laporanList}
       wilayahList={dataset.wilayahList}
       beritaList={dataset.beritaList}
+      fotoByLaporanId={fotoByLaporanId}
       hasQueryError={dataset.hasQueryError}
       currentUser={currentUser}
     />

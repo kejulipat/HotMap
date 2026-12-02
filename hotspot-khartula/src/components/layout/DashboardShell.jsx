@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/lib/actions/auth";
@@ -196,6 +196,35 @@ export default function DashboardShell({
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const profileMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+
+    function handleKeyDown(e) {
+      if (e.key === "Escape") {
+        setProfileMenuOpen(false);
+      }
+    }
+
+    function handlePointerDown(e) {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(e.target)
+      ) {
+        setProfileMenuOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
+  }, [profileMenuOpen]);
 
   const menuGroups = ROLE_MENU_GROUPS[role] ?? ROLE_MENU_GROUPS.pelapor;
   const flatItems = menuGroups.flatMap((group) => group.items);
@@ -279,7 +308,6 @@ export default function DashboardShell({
                   <Link
                     key={item.href}
                     href={item.href}
-                    prefetch={true}
                     onClick={() => setSidebarOpen(false)}
                     className={`group flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-[13.5px] transition-all duration-150 ${
                       active
@@ -386,10 +414,11 @@ export default function DashboardShell({
             </Link>
 
             {/* User Profile Avatar & Dropdown */}
-            <div className="relative">
+            <div ref={profileMenuRef} className="relative">
               <button
                 type="button"
                 onClick={() => setProfileMenuOpen((prev) => !prev)}
+                aria-haspopup="menu"
                 aria-expanded={profileMenuOpen}
                 className="flex items-center gap-2.5 rounded-lg border border-transparent hover:border-[#DCE0D5] hover:bg-[#F7F8F2] px-2 py-1.5 text-left transition-colors cursor-pointer"
               >

@@ -90,6 +90,7 @@ export const BASEMAP_LAYERS = {
     attribution:
       '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
     maxZoom: 19,
+    maxNativeZoom: 19,
   },
   satellite: {
     id: "satellite",
@@ -97,6 +98,7 @@ export const BASEMAP_LAYERS = {
     url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     attribution: "Tiles &copy; Esri &mdash; Esri, Maxar, Earthstar Geographics",
     maxZoom: 18,
+    maxNativeZoom: 18,
   },
   topo: {
     id: "topo",
@@ -105,6 +107,7 @@ export const BASEMAP_LAYERS = {
     attribution:
       'Map data: &copy; OpenStreetMap contributors, SRTM | Map style: &copy; OpenTopoMap (CC-BY-SA)',
     maxZoom: 17,
+    maxNativeZoom: 17,
   },
 };
 

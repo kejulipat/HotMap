@@ -5,6 +5,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster";
 import "leaflet.markercluster/dist/MarkerCluster.css";
+import { feature } from "topojson-client";
 import LocationPermissionModal from "@/components/map/LocationPermissionModal";
 import ReportPopOutModal from "@/components/ui/ReportPopOutModal";
 import {
@@ -30,8 +31,48 @@ import {
   readBrowserCache,
   writeBrowserCache,
 } from "@/lib/client-cache";
-import { STATUS_META, formatDate } from "@/lib/normalizers";
+import { STATUS_META, formatDate } from "@/lib/formatters";
+import { canonicalizeProvinceName } from "@/lib/indonesia-provinces";
 import { getKeparahanMeta } from "@/lib/workflow";
+
+const PROVINCE_ATTRIBUTION =
+  'Batas Provinsi: <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>';
+
+let provinceGeoJsonPromise = null;
+
+function loadIndonesiaProvincesGeoJson() {
+  if (!provinceGeoJsonPromise) {
+    provinceGeoJsonPromise = fetch("/geo/indonesia-38-provinces.topo.json")
+      .then((res) => {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return res.json();
+      })
+      .then((topology) => {
+        const obj = topology?.objects?.["indonesia-38-prov-topo"];
+        if (!obj) {
+          throw new Error("Objek TopoJSON provinsi tidak ditemukan");
+        }
+        const geo = feature(topology, obj);
+        if (Array.isArray(geo?.features)) {
+          for (const feat of geo.features) {
+            const rawName = feat?.properties?.PROVINSI ?? "";
+            feat.properties = {
+              ...feat.properties,
+              canonicalName: canonicalizeProvinceName(rawName),
+            };
+          }
+        }
+        return geo;
+      })
+      .catch((err) => {
+        provinceGeoJsonPromise = null;
+        throw err;
+      });
+  }
+  return provinceGeoJsonPromise;
+}
 
 const ACTIVE_PULSE_STATUSES = new Set([
   "menunggu_verifikasi",
@@ -130,6 +171,36 @@ function buildSafeZoneTooltipNode(zone) {
   meta.style.fontWeight = "600";
   meta.style.color = zone.priorityMeta.strokeColor;
   root.appendChild(meta);
+
+  return root;
+}
+
+/**
+ * Membangun konten tooltip batas provinsi secara aman melalui DOM API (textContent).
+ */
+function buildSafeProvinceTooltipNode(provinceName, reportCount) {
+  const root = document.createElement("div");
+  root.style.fontFamily = "inherit";
+  root.style.fontSize = "11px";
+  root.style.lineHeight = "1.4";
+
+  const title = document.createElement("div");
+  title.textContent = provinceName || "Provinsi";
+  title.style.fontWeight = "700";
+  title.style.color = "#2C3325";
+  root.appendChild(title);
+
+  const countLine = document.createElement("div");
+  countLine.textContent = `${reportCount} laporan terverifikasi`;
+  countLine.style.fontWeight = "600";
+  countLine.style.color = reportCount > 0 ? "#B83E1B" : "#557029";
+  root.appendChild(countLine);
+
+  const hint = document.createElement("div");
+  hint.textContent = "Klik untuk filter wilayah";
+  hint.style.fontSize = "10px";
+  hint.style.color = "#6B7263";
+  root.appendChild(hint);
 
   return root;
 }
@@ -264,7 +335,10 @@ export default function HotmapCanvas({
   focusTarget = null,
   heightClass = "h-[420px] lg:h-[500px]",
   singleMarkerMode = false,
-  scrollWheelZoom = undefined,
+  scrollWheelZoom = true,
+  selectedProvince = "semua",
+  onSelectProvince = null,
+  showProvinceBoundariesDefault = !singleMarkerMode,
   showControls = true,
   showActionControls = true,
   allowedBasemaps = null,
@@ -273,13 +347,18 @@ export default function HotmapCanvas({
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const tileLayerRef = useRef(null);
+  const provincesLayerRef = useRef(null);
+  const provinceAttributionAddedRef = useRef(false);
   const markersLayerRef = useRef(null);
   const zonesLayerRef = useRef(null);
   const userLocationLayerRef = useRef(null);
   const markerMapRef = useRef(new Map());
+  const prevSelectedIdRef = useRef(null);
   const resetTimerRef = useRef(null);
   const mountedRef = useRef(true);
   const onPopOutRef = useRef(onPopOutReport);
+  const onSelectReportRef = useRef(onSelectReport);
+  const onSelectProvinceRef = useRef(onSelectProvince);
 
   const availableBasemaps = useMemo(() => {
     const all = Object.values(BASEMAP_LAYERS);
@@ -301,6 +380,9 @@ export default function HotmapCanvas({
   });
   const [clusterEnabled, setClusterEnabled] = useState(!singleMarkerMode);
   const [showPriorityZones, setShowPriorityZones] = useState(!singleMarkerMode);
+  const [showProvinceBoundaries, setShowProvinceBoundaries] = useState(
+    Boolean(showProvinceBoundariesDefault)
+  );
   const [tileError, setTileError] = useState(false);
   const [isResettingCamera, setIsResettingCamera] = useState(false);
   const [internalPopOutReport, setInternalPopOutReport] = useState(null);
@@ -316,6 +398,14 @@ export default function HotmapCanvas({
   useEffect(() => {
     onPopOutRef.current = onPopOutReport;
   }, [onPopOutReport]);
+
+  useEffect(() => {
+    onSelectReportRef.current = onSelectReport;
+  }, [onSelectReport]);
+
+  useEffect(() => {
+    onSelectProvinceRef.current = onSelectProvince;
+  }, [onSelectProvince]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -361,6 +451,21 @@ export default function HotmapCanvas({
     [validPoints, singleMarkerMode]
   );
 
+  const provinceReportCounts = useMemo(() => {
+    const counts = new Map();
+    for (const item of validPoints) {
+      const prov = canonicalizeProvinceName(item.wilayah);
+      if (!prov) continue;
+      counts.set(prov, (counts.get(prov) ?? 0) + 1);
+    }
+    return counts;
+  }, [validPoints]);
+
+  const canonicalSelectedProvince = useMemo(() => {
+    if (!selectedProvince || selectedProvince === "semua") return "";
+    return canonicalizeProvinceName(selectedProvince);
+  }, [selectedProvince]);
+
   const invalidCoordCount = scopedLaporan.length - validPoints.length;
 
   // Inisialisasi instance Leaflet sekali per mount dengan cleanup aman untuk React 19 Strict Mode
@@ -391,11 +496,15 @@ export default function HotmapCanvas({
       minZoom: 4,
       maxZoom: 18,
       zoomControl: true,
-      scrollWheelZoom:
-        typeof scrollWheelZoom === "boolean"
-          ? scrollWheelZoom
-          : !singleMarkerMode,
+      scrollWheelZoom: Boolean(scrollWheelZoom),
+      wheelDebounceTime: 40,
+      wheelPxPerZoomLevel: 90,
     });
+
+    if (!map.getPane("provincePane")) {
+      const provincePane = map.createPane("provincePane");
+      provincePane.style.zIndex = "350";
+    }
 
     mapRef.current = map;
     const markerMap = markerMapRef.current;
@@ -422,6 +531,11 @@ export default function HotmapCanvas({
     return () => {
       if (resizeFrame) window.cancelAnimationFrame(resizeFrame);
       resizeObserver?.disconnect();
+      if (provincesLayerRef.current) {
+        provincesLayerRef.current.clearLayers();
+        provincesLayerRef.current = null;
+      }
+      provinceAttributionAddedRef.current = false;
       if (zonesLayerRef.current) {
         zonesLayerRef.current.clearLayers();
         zonesLayerRef.current = null;
@@ -435,11 +549,23 @@ export default function HotmapCanvas({
         markersLayerRef.current = null;
       }
       markerMap.clear();
+      prevSelectedIdRef.current = null;
       map.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [singleMarkerMode, scrollWheelZoom]);
+  }, [singleMarkerMode]);
+
+  // Sinkronkan mode scrollWheelZoom tanpa membuat ulang peta
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (scrollWheelZoom) {
+      map.scrollWheelZoom?.enable();
+    } else {
+      map.scrollWheelZoom?.disable();
+    }
+  }, [scrollWheelZoom]);
 
   // Sinkronkan layer basemap
   useEffect(() => {
@@ -455,6 +581,7 @@ export default function HotmapCanvas({
     const tileLayer = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: cfg.maxZoom,
+      maxNativeZoom: cfg.maxNativeZoom ?? cfg.maxZoom,
     });
 
     tileLayer.on("tileerror", () => {
@@ -467,6 +594,146 @@ export default function HotmapCanvas({
     tileLayer.addTo(map);
     tileLayerRef.current = tileLayer;
   }, [effectiveBasemap]);
+
+  // Render layer batas 38 provinsi Indonesia (di bawah zona prioritas dan marker)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const cleanupLayer = () => {
+      if (provincesLayerRef.current) {
+        map.removeLayer(provincesLayerRef.current);
+        provincesLayerRef.current = null;
+      }
+      if (provinceAttributionAddedRef.current && map.attributionControl) {
+        map.attributionControl.removeAttribution(PROVINCE_ATTRIBUTION);
+        provinceAttributionAddedRef.current = false;
+      }
+    };
+
+    cleanupLayer();
+
+    if (singleMarkerMode || !showProvinceBoundaries) {
+      return;
+    }
+
+    let cancelled = false;
+
+    loadIndonesiaProvincesGeoJson()
+      .then((geoData) => {
+        if (cancelled || !mapRef.current || mapRef.current !== map) return;
+
+        const getFeatureStyle = (feat) => {
+          const provName =
+            feat?.properties?.canonicalName ||
+            canonicalizeProvinceName(feat?.properties?.PROVINSI ?? "");
+          const count = provinceReportCounts.get(provName) ?? 0;
+          const isSelected =
+            Boolean(canonicalSelectedProvince) &&
+            provName === canonicalSelectedProvince;
+
+          if (isSelected) {
+            return {
+              weight: 2.5,
+              color: "#C85A28",
+              opacity: 0.95,
+              fillColor: "#C85A28",
+              fillOpacity: 0.22,
+            };
+          }
+
+          if (count >= 3) {
+            return {
+              weight: 1,
+              color: "#557029",
+              opacity: 0.55,
+              fillColor: "#DC2626",
+              fillOpacity: 0.22,
+            };
+          }
+          if (count >= 1) {
+            return {
+              weight: 1,
+              color: "#557029",
+              opacity: 0.55,
+              fillColor: "#D97706",
+              fillOpacity: 0.14,
+            };
+          }
+          return {
+            weight: 1,
+            color: "#557029",
+            opacity: 0.55,
+            fillColor: "#557029",
+            fillOpacity: 0.03,
+          };
+        };
+
+        const geoLayer = L.geoJSON(geoData, {
+          pane: "provincePane",
+          style: getFeatureStyle,
+          onEachFeature(feat, layer) {
+            const provName =
+              feat?.properties?.canonicalName ||
+              canonicalizeProvinceName(feat?.properties?.PROVINSI ?? "");
+            const count = provinceReportCounts.get(provName) ?? 0;
+
+            layer.bindTooltip(
+              () => buildSafeProvinceTooltipNode(provName, count),
+              {
+                sticky: true,
+                direction: "top",
+                offset: [0, -8],
+              }
+            );
+
+            layer.on("mouseover", () => {
+              const base = getFeatureStyle(feat);
+              layer.setStyle({
+                weight: 2,
+                color: "#C85A28",
+                opacity: 0.9,
+                fillOpacity: Math.min(base.fillOpacity + 0.08, 0.35),
+              });
+              layer.bringToFront();
+            });
+
+            layer.on("mouseout", () => {
+              geoLayer.resetStyle(layer);
+            });
+
+            layer.on("click", () => {
+              if (
+                provName &&
+                typeof onSelectProvinceRef.current === "function"
+              ) {
+                onSelectProvinceRef.current(provName);
+              }
+            });
+          },
+        });
+
+        geoLayer.addTo(map);
+        provincesLayerRef.current = geoLayer;
+        if (map.attributionControl && !provinceAttributionAddedRef.current) {
+          map.attributionControl.addAttribution(PROVINCE_ATTRIBUTION);
+          provinceAttributionAddedRef.current = true;
+        }
+      })
+      .catch(() => {
+        // Abaikan kegagalan muat TopoJSON agar peta titik tetap berfungsi normal
+      });
+
+    return () => {
+      cancelled = true;
+      cleanupLayer();
+    };
+  }, [
+    singleMarkerMode,
+    showProvinceBoundaries,
+    provinceReportCounts,
+    canonicalSelectedProvince,
+  ]);
 
   // Render layer Zona Prioritas Daerah (lingkaran area + tooltip + pulse pusat)
   useEffect(() => {
@@ -526,7 +793,7 @@ export default function HotmapCanvas({
     zonesLayerRef.current = group;
   }, [priorityZones, showPriorityZones, singleMarkerMode]);
 
-  // Render marker + clustering secara efisien
+  // Render marker + clustering secara efisien (tanpa rebuild saat selectedId berubah agar popup tetap terbuka)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -536,6 +803,7 @@ export default function HotmapCanvas({
       markersLayerRef.current = null;
     }
     markerMapRef.current.clear();
+    prevSelectedIdRef.current = null;
 
     const triggerPopOut = (item) => {
       if (typeof onPopOutRef.current === "function") {
@@ -591,7 +859,6 @@ export default function HotmapCanvas({
         : L.layerGroup();
 
     for (const item of validPoints) {
-      const isSelected = selectedId === item.id;
       const priorityLevel = normalizePriorityLevel(item.tingkatKeparahan);
       const isActive = ACTIVE_PULSE_STATUSES.has(item.statusKey);
 
@@ -599,12 +866,14 @@ export default function HotmapCanvas({
         icon: createStatusMarkerIcon(
           item.statusKey,
           item.tingkatKeparahan,
-          isSelected
+          false
         ),
         title: item.judul || "Titik Laporan Karhutla",
-        zIndexOffset: isSelected ? 500 : priorityLevel === "kritis" ? 200 : 0,
+        zIndexOffset: priorityLevel === "kritis" ? 200 : 0,
         _priorityLevel: priorityLevel,
         _isActive: isActive,
+        _statusKey: item.statusKey,
+        _tingkatKeparahan: item.tingkatKeparahan,
       });
 
       marker.bindPopup(
@@ -615,8 +884,8 @@ export default function HotmapCanvas({
       );
 
       marker.on("click", () => {
-        if (typeof onSelectReport === "function") {
-          onSelectReport(item.id);
+        if (typeof onSelectReportRef.current === "function") {
+          onSelectReportRef.current(item.id);
         }
       });
 
@@ -632,14 +901,40 @@ export default function HotmapCanvas({
         animate: false,
       });
     }
-  }, [
-    validPoints,
-    selectedId,
-    clusterEnabled,
-    singleMarkerMode,
-    detailHrefPrefix,
-    onSelectReport,
-  ]);
+  }, [validPoints, clusterEnabled, singleMarkerMode, detailHrefPrefix]);
+
+  // Perbarui hanya ikon & zIndex marker sebelumnya dan saat ini ketika selectedId berubah
+  useEffect(() => {
+    const markerMap = markerMapRef.current;
+    const prevId = prevSelectedIdRef.current;
+
+    if (prevId && prevId !== selectedId) {
+      const prevMarker = markerMap.get(prevId);
+      if (prevMarker) {
+        const prevStatus = prevMarker.options?._statusKey;
+        const prevKeparahan = prevMarker.options?._tingkatKeparahan;
+        const prevPriority = normalizePriorityLevel(prevKeparahan);
+        prevMarker.setIcon(
+          createStatusMarkerIcon(prevStatus, prevKeparahan, false)
+        );
+        prevMarker.setZIndexOffset(prevPriority === "kritis" ? 200 : 0);
+      }
+    }
+
+    if (selectedId) {
+      const nextMarker = markerMap.get(selectedId);
+      if (nextMarker) {
+        const nextStatus = nextMarker.options?._statusKey;
+        const nextKeparahan = nextMarker.options?._tingkatKeparahan;
+        nextMarker.setIcon(
+          createStatusMarkerIcon(nextStatus, nextKeparahan, true)
+        );
+        nextMarker.setZIndexOffset(500);
+      }
+    }
+
+    prevSelectedIdRef.current = selectedId;
+  }, [selectedId, validPoints, clusterEnabled]);
 
   // Render marker lokasi pengguna (biru pulsing) saat tersedia
   useEffect(() => {
@@ -696,6 +991,26 @@ export default function HotmapCanvas({
     const map = mapRef.current;
     if (!map || !focusTarget) return;
 
+    let popupTimer = null;
+
+    if (focusTarget.resetIndonesia === true) {
+      map.flyTo(INDONESIA_CENTER, INDONESIA_DEFAULT_ZOOM, {
+        duration: 0.65,
+      });
+      return;
+    }
+
+    if (
+      Array.isArray(focusTarget.bounds) &&
+      focusTarget.bounds.length === 2
+    ) {
+      map.fitBounds(focusTarget.bounds, {
+        padding: [28, 28],
+        maxZoom: 9,
+      });
+      return;
+    }
+
     if (isValidCoordinatePair(focusTarget.lat, focusTarget.lng)) {
       const marker = focusTarget.reportId
         ? markerMapRef.current.get(focusTarget.reportId)
@@ -721,13 +1036,19 @@ export default function HotmapCanvas({
       });
 
       if (marker && typeof marker.openPopup === "function") {
-        setTimeout(() => {
+        popupTimer = window.setTimeout(() => {
           if (mapRef.current && marker) {
             marker.openPopup();
           }
         }, 350);
       }
     }
+
+    return () => {
+      if (popupTimer) {
+        window.clearTimeout(popupTimer);
+      }
+    };
   }, [focusTarget]);
 
   function handleFitAllMarkers() {
@@ -878,6 +1199,31 @@ export default function HotmapCanvas({
             {!singleMarkerMode && (
               <button
                 type="button"
+                onClick={() => setShowProvinceBoundaries((prev) => !prev)}
+                aria-pressed={showProvinceBoundaries}
+                title="Tampilkan atau sembunyikan batas 38 provinsi Indonesia"
+                className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 font-semibold transition-all duration-200 active:scale-[0.98] cursor-pointer ${
+                  showActionControls ? "flex-1 sm:flex-none" : ""
+                } ${
+                  showProvinceBoundaries
+                    ? "border-[#557029] bg-[#EEF2E4] text-[#3F561E]"
+                    : "border-[#8A947D] bg-white text-[#6B7263] hover:bg-[#F7F8F2]"
+                }`}
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    showProvinceBoundaries ? "bg-[#557029]" : "bg-[#9CA3AF]"
+                  }`}
+                />
+                <span>
+                  Batas Provinsi: {showProvinceBoundaries ? "Aktif" : "Mati"}
+                </span>
+              </button>
+            )}
+
+            {!singleMarkerMode && (
+              <button
+                type="button"
                 onClick={() => setShowPriorityZones((prev) => !prev)}
                 aria-pressed={showPriorityZones}
                 title="Tampilkan atau sembunyikan lingkaran zona prioritas daerah"
@@ -984,6 +1330,7 @@ export default function HotmapCanvas({
       <div className={`relative w-full ${heightClass}`}>
         <div
           ref={containerRef}
+          data-allow-wheel="true"
           className="h-full w-full"
           aria-label="Peta Interaktif Sebaran Laporan Karhutla"
         />

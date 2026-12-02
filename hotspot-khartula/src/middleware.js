@@ -144,7 +144,7 @@ function redirectWithCookies(url, sourceResponse) {
 
 export const config = {
   matcher: [
-    // Jalankan di semua route kecuali file statis, service worker, & aset gambar.
-    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // Jalankan di semua route kecuali file statis, aset TinyMCE/GeoJSON, metadata SEO, service worker, & aset gambar.
+    "/((?!_next/static|_next/image|tinymce/|geo/|favicon\\.ico|robots\\.txt|sitemap\\.xml|manifest\\.webmanifest|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

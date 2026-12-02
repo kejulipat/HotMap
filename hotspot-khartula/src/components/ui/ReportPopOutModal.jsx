@@ -9,7 +9,7 @@ import {
   getGoogleMapsUrl,
   getOsmUrl,
 } from "@/lib/gis";
-import { formatDate } from "@/lib/normalizers";
+import { formatDate } from "@/lib/formatters";
 import { getJenisKejadianLabel, getKeparahanMeta } from "@/lib/workflow";
 
 export default function ReportPopOutModal({

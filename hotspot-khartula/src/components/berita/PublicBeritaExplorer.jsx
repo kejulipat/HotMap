@@ -3,12 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { EmptyState } from "@/components/ui/SharedUI";
-import {
-  hasHtmlMarkup,
-  sanitizeBeritaHtml,
-  stripHtmlToText,
-} from "@/lib/html-sanitizer";
-import { formatDate } from "@/lib/normalizers";
+import { formatDate } from "@/lib/formatters";
 
 const CATEGORIES = [
   { key: "semua", label: "Semua Kategori" },
@@ -17,15 +12,6 @@ const CATEGORIES = [
   { key: "penanganan", label: "Penanganan" },
   { key: "edukasi", label: "Edukasi" },
 ];
-
-function buildExcerpt(berita, maxLength = 160) {
-  const summary = String(berita?.ringkasan ?? "").trim();
-  if (summary) return summary;
-  const plain = stripHtmlToText(berita?.isi ?? "");
-  if (!plain) return "";
-  if (plain.length <= maxLength) return plain;
-  return `${plain.slice(0, maxLength).trimEnd()}…`;
-}
 
 export default function PublicBeritaExplorer({
   beritaList = [],
@@ -51,7 +37,7 @@ export default function PublicBeritaExplorer({
     return beritaList.filter((b) => {
       if (kategori !== "semua" && b.kategori !== kategori) return false;
       if (q) {
-        const plainBody = stripHtmlToText(b.isi ?? "");
+        const plainBody = b.plainText ?? "";
         const hay = `${b.judul ?? ""} ${b.ringkasan ?? ""} ${plainBody}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -81,6 +67,7 @@ export default function PublicBeritaExplorer({
 
         <input
           type="search"
+          aria-label="Cari judul atau topik berita"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Cari judul atau topik berita..."
@@ -98,7 +85,7 @@ export default function PublicBeritaExplorer({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {filtered.map((berita) => {
-            const excerpt = buildExcerpt(berita);
+            const excerpt = berita.excerpt ?? "";
             return (
               <article
                 key={berita.id}
@@ -114,6 +101,8 @@ export default function PublicBeritaExplorer({
                       <img
                         src={berita.gambarUrl}
                         alt={berita.judul}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
@@ -234,6 +223,8 @@ export default function PublicBeritaExplorer({
                   <img
                     src={previewBerita.gambarUrl}
                     alt={previewBerita.judul}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -246,20 +237,22 @@ export default function PublicBeritaExplorer({
               )}
 
               <div className="max-h-64 overflow-y-auto pr-1 text-sm text-[#2B3B32]">
-                {!previewBerita.isi ? (
+                {!previewBerita.safeHtml &&
+                !previewBerita.isi &&
+                !previewBerita.plainText ? (
                   <p className="text-[#6B7263]">
                     Konten artikel belum tersedia.
                   </p>
-                ) : hasHtmlMarkup(previewBerita.isi) ? (
+                ) : previewBerita.hasHtml ? (
                   <div
                     className="hm-berita-prose"
                     dangerouslySetInnerHTML={{
-                      __html: sanitizeBeritaHtml(previewBerita.isi),
+                      __html: previewBerita.safeHtml,
                     }}
                   />
                 ) : (
                   <div className="whitespace-pre-line leading-relaxed">
-                    {previewBerita.isi}
+                    {previewBerita.isi || previewBerita.plainText}
                   </div>
                 )}
               </div>

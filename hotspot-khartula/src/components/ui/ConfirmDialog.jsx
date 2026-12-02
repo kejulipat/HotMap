@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+
 export default function ConfirmDialog({
   open,
   title = "Konfirmasi Tindakan",
@@ -10,6 +12,19 @@ export default function ConfirmDialog({
   onCancel,
   isPending = false,
 }) {
+  useEffect(() => {
+    if (!open) return;
+
+    function handleKeyDown(e) {
+      if (e.key === "Escape" && !isPending) {
+        onCancel?.();
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [open, isPending, onCancel]);
+
   if (!open) return null;
 
   return (
@@ -18,8 +33,14 @@ export default function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
+      onClick={() => {
+        if (!isPending) onCancel?.();
+      }}
     >
-      <div className="w-full max-w-md rounded-[12px] border border-[#DCE0D5] bg-white p-6 hm-floating-card">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md rounded-[12px] border border-[#DCE0D5] bg-white p-6 hm-floating-card"
+      >
         <h3
           id="confirm-dialog-title"
           className="font-serif text-[20px] font-semibold text-[#2C3325]"

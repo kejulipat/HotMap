@@ -5,7 +5,7 @@ import {
   SUMMARY_CARDS,
   formatDate,
   isValidLatLng,
-} from "@/lib/normalizers";
+} from "@/lib/formatters";
 
 export function StatusBadge({ statusKey, className = "" }) {
   const meta = STATUS_META[statusKey] ?? STATUS_META.menunggu_verifikasi;

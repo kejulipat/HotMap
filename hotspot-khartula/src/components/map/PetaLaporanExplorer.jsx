@@ -19,12 +19,21 @@ import {
   SUMMARY_CARDS,
   computeStatusCounts,
   formatDate,
-} from "@/lib/normalizers";
+} from "@/lib/formatters";
+import {
+  INDONESIA_PROVINCE_NAMES,
+  canonicalizeProvinceName,
+  findProvinceMeta,
+} from "@/lib/indonesia-provinces";
 import {
   TINGKAT_KEPARAHAN_OPTIONS,
   getJenisKejadianLabel,
   getKeparahanMeta,
 } from "@/lib/workflow";
+
+const MAP_SUMMARY_CARDS = SUMMARY_CARDS.filter(
+  (card) => card.key === "semua" || isVerifiedMapStatus(card.key)
+);
 
 export default function PetaLaporanExplorer({
   laporanList = [],
@@ -42,14 +51,6 @@ export default function PetaLaporanExplorer({
     [laporanList]
   );
 
-  const mapSummaryCards = useMemo(
-    () =>
-      SUMMARY_CARDS.filter(
-        (card) => card.key === "semua" || isVerifiedMapStatus(card.key)
-      ),
-    []
-  );
-
   const [searchQuery, setSearchQuery] = useState("");
   const [wilayahFilter, setWilayahFilter] = useState("semua");
   const [statusFilter, setStatusFilter] = useState("semua");
@@ -64,23 +65,31 @@ export default function PetaLaporanExplorer({
   const [popOutReport, setPopOutReport] = useState(null);
 
   const wilayahOptions = useMemo(() => {
-    const names = new Set(wilayahList.map((w) => w.nama).filter(Boolean));
-    for (const item of verifiedLaporanList) {
-      if (item.wilayah) names.add(item.wilayah);
+    const names = new Set(INDONESIA_PROVINCE_NAMES);
+    for (const w of wilayahList) {
+      const canonical = canonicalizeProvinceName(w?.nama);
+      if (canonical) names.add(canonical);
     }
-    return Array.from(names).sort((a, b) => a.localeCompare(b));
+    for (const item of verifiedLaporanList) {
+      const canonical = canonicalizeProvinceName(item?.wilayah);
+      if (canonical) names.add(canonical);
+    }
+    return Array.from(names).sort((a, b) => a.localeCompare(b, "id"));
   }, [wilayahList, verifiedLaporanList]);
 
   const wilayahByName = useMemo(() => {
     const map = new Map();
     for (const w of wilayahList) {
-      if (w.nama) map.set(w.nama, w);
+      const canonical = canonicalizeProvinceName(w?.nama);
+      if (canonical) map.set(canonical, w);
     }
     return map;
   }, [wilayahList]);
 
   const baseFiltered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const canonicalWilayahFilter =
+      wilayahFilter !== "semua" ? canonicalizeProvinceName(wilayahFilter) : "";
     return verifiedLaporanList.filter((item) => {
       if (
         enablePetugasScope &&
@@ -90,7 +99,10 @@ export default function PetaLaporanExplorer({
       ) {
         return false;
       }
-      if (wilayahFilter !== "semua" && item.wilayah !== wilayahFilter) {
+      if (
+        canonicalWilayahFilter &&
+        canonicalizeProvinceName(item.wilayah) !== canonicalWilayahFilter
+      ) {
         return false;
       }
       if (
@@ -169,17 +181,36 @@ export default function PetaLaporanExplorer({
   }
 
   function handleWilayahChange(nextWilayah) {
-    setWilayahFilter(nextWilayah);
-    if (nextWilayah !== "semua") {
-      const w = wilayahByName.get(nextWilayah);
-      if (w && isValidCoordinatePair(w.centerLat, w.centerLng)) {
-        setFocusTarget((prev) => ({
-          lat: w.centerLat,
-          lng: w.centerLng,
-          zoom: 9,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
-      }
+    const normalizedNext =
+      !nextWilayah || nextWilayah === "semua"
+        ? "semua"
+        : canonicalizeProvinceName(nextWilayah);
+    setWilayahFilter(normalizedNext);
+    if (normalizedNext === "semua") {
+      setFocusTarget((prev) => ({
+        resetIndonesia: true,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      return;
+    }
+
+    const meta = findProvinceMeta(normalizedNext);
+    if (meta?.bounds) {
+      setFocusTarget((prev) => ({
+        bounds: meta.bounds,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      return;
+    }
+
+    const w = wilayahByName.get(normalizedNext);
+    if (w && isValidCoordinatePair(w.centerLat, w.centerLng)) {
+      setFocusTarget((prev) => ({
+        lat: w.centerLat,
+        lng: w.centerLng,
+        zoom: 9,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
     }
   }
 
@@ -189,6 +220,10 @@ export default function PetaLaporanExplorer({
     setStatusFilter("semua");
     setKeparahanFilter("semua");
     setPetugasScope("semua");
+    setFocusTarget((prev) => ({
+      resetIndonesia: true,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
   }
 
   const googleMapsUrl = selectedReport
@@ -205,7 +240,7 @@ export default function PetaLaporanExplorer({
     <div className="space-y-6">
       {/* Kartu Ringkasan Status Interaktif (khusus laporan terverifikasi) */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {mapSummaryCards.map((card) => {
+        {MAP_SUMMARY_CARDS.map((card) => {
           const isActive = statusFilter === card.key;
           const isPrimary = card.key === "semua";
           return (
@@ -394,6 +429,15 @@ export default function PetaLaporanExplorer({
               fotoByLaporanId={fotoByLaporanId}
               detailHrefPrefix={detailHrefPrefix}
               focusTarget={focusTarget}
+              selectedProvince={wilayahFilter}
+              onSelectProvince={(prov) =>
+                handleWilayahChange(
+                  canonicalizeProvinceName(prov) ===
+                    canonicalizeProvinceName(wilayahFilter)
+                    ? "semua"
+                    : prov
+                )
+              }
               heightClass="h-[380px] sm:h-[440px] lg:h-[500px]"
             />
           </div>
@@ -593,8 +637,16 @@ export default function PetaLaporanExplorer({
                     return (
                       <tr
                         key={item.id}
+                        tabIndex={0}
+                        aria-selected={isSelected}
                         onClick={() => handleSelectFromList(item)}
-                        className={`transition-colors cursor-pointer ${
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleSelectFromList(item);
+                          }
+                        }}
+                        className={`transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#557029] ${
                           isSelected ? "bg-[#FDF2EA]" : "hover:bg-[#F7F8F2]"
                         }`}
                       >
@@ -625,6 +677,7 @@ export default function PetaLaporanExplorer({
                         <td
                           className="py-3 px-4 sm:px-5 text-right"
                           onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}
                         >
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button

@@ -44,6 +44,7 @@ export default function CoordinatePickerMap({
   latitude = null,
   longitude = null,
   wilayahCenter = null,
+  wilayahBounds = null,
   onChange = null,
 }) {
   const containerRef = useRef(null);
@@ -106,6 +107,9 @@ export default function CoordinatePickerMap({
       zoom: startZoom,
       minZoom: 4,
       maxZoom: 18,
+      scrollWheelZoom: true,
+      wheelDebounceTime: 40,
+      wheelPxPerZoomLevel: 90,
     });
 
     map.on("click", (e) => {
@@ -164,6 +168,7 @@ export default function CoordinatePickerMap({
     const layer = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: cfg.maxZoom,
+      maxNativeZoom: cfg.maxNativeZoom ?? cfg.maxZoom,
     });
     layer.addTo(map);
     tileRef.current = layer;
@@ -203,18 +208,22 @@ export default function CoordinatePickerMap({
     }
   }, [hasValidCoord, latitude, longitude]);
 
-  // Auto-flyTo saat pengguna memilih wilayah baru pada dropdown
+  // Auto-fitBounds / flyTo saat pengguna memilih wilayah baru pada dropdown
   useEffect(() => {
     const map = mapRef.current;
+    if (!map) return;
+    if (Array.isArray(wilayahBounds) && wilayahBounds.length === 2) {
+      map.fitBounds(wilayahBounds, { padding: [24, 24], maxZoom: 10 });
+      return;
+    }
     if (
-      !map ||
       !wilayahCenter ||
       !isValidCoordinatePair(wilayahCenter.lat, wilayahCenter.lng)
     ) {
       return;
     }
     map.flyTo([wilayahCenter.lat, wilayahCenter.lng], 10, { duration: 0.6 });
-  }, [wilayahCenter]);
+  }, [wilayahBounds, wilayahCenter]);
 
   async function runLocationDetection(mode = "auto") {
     setGpsLoading(true);
@@ -335,6 +344,7 @@ export default function CoordinatePickerMap({
 
       <div
         ref={containerRef}
+        data-allow-wheel="true"
         className="h-[320px] sm:h-[360px] w-full"
         aria-label="Pemilih Titik Koordinat Lokasi Kejadian"
       />

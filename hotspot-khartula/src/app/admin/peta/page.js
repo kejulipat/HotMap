@@ -1,6 +1,7 @@
 import PetaLaporanExplorer from "@/components/map/PetaLaporanExplorer";
 import { ErrorBanner } from "@/components/ui/SharedUI";
 import { requireRole } from "@/lib/auth";
+import { isVerifiedMapStatus } from "@/lib/gis";
 import {
   fetchLaporanFotosByIds,
   fetchNormalizedDataset,
@@ -9,18 +10,21 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Monitoring Peta | Admin HotMap",
+  title: "Monitoring Peta | Admin",
   description:
     "Peta GIS interaktif monitoring seluruh kejadian karhutla untuk admin.",
 };
 
 export default async function AdminPetaPage() {
   const { supabase } = await requireRole(["admin"]);
-  const dataset = await fetchNormalizedDataset(supabase, { limit: 200 });
-  const fotoByLaporanId = await fetchLaporanFotosByIds(
-    supabase,
-    dataset.laporanList.map((item) => item.id)
-  );
+  const dataset = await fetchNormalizedDataset(supabase, {
+    limit: 200,
+    beritaLimit: 0,
+  });
+  const verifiedIds = dataset.laporanList
+    .filter((item) => isVerifiedMapStatus(item.statusKey))
+    .map((item) => item.id);
+  const fotoByLaporanId = await fetchLaporanFotosByIds(supabase, verifiedIds);
 
   return (
     <div className="space-y-6">

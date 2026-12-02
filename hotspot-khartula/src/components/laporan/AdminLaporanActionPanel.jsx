@@ -8,7 +8,7 @@ import {
   verifyAndUpdateLaporanAction,
 } from "@/lib/actions/laporan";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
-import { STATUS_META } from "@/lib/normalizers";
+import { STATUS_META } from "@/lib/formatters";
 import {
   ADMIN_ALLOWED_TRANSITIONS,
   TINGKAT_KEPARAHAN_OPTIONS,

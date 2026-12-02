@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import Link from "next/link";
 import { updateMyProfileAction } from "@/lib/actions/users";
 import { ROLE_LABELS } from "@/lib/workflow";
-import { formatDate, normalizeDate } from "@/lib/normalizers";
+import { formatDate, normalizeDate } from "@/lib/formatters";
 
 export default function ProfileSummaryView({
   user,

@@ -143,6 +143,7 @@
 .hm-reveal-visible {
   opacity: 1;
   transform: translateY(0);
+  will-change: auto;
 }
 
 .hm-interactive-card {
@@ -318,7 +319,6 @@
 
 .hm-flame-flicker {
   animation: hmFlameFlicker 2.1s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 .hm-spin-reverse {

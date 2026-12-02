@@ -18,7 +18,12 @@ import {
   isValidCoordinatePair,
   isVerifiedMapStatus,
 } from "@/lib/gis";
-import { STATUS_META, formatDate } from "@/lib/normalizers";
+import { STATUS_META, formatDate } from "@/lib/formatters";
+import {
+  INDONESIA_PROVINCE_NAMES,
+  canonicalizeProvinceName,
+  findProvinceMeta,
+} from "@/lib/indonesia-provinces";
 
 const EMPTY_SUBSCRIBE = () => () => {};
 const LANDING_SNAPSHOT_STORAGE_KEY = `${CLIENT_CACHE_PREFIX}landing:public-snapshot`;
@@ -68,6 +73,7 @@ export default function LandingExplorer({
   initialLaporan = [],
   wilayahList = [],
   beritaList = [],
+  fotoByLaporanId = {},
   hasQueryError = false,
   currentUser = null,
 }) {
@@ -279,7 +285,9 @@ export default function LandingExplorer({
       const targetEl = e.target;
       if (
         targetEl instanceof Element &&
-        targetEl.closest("select, textarea, [data-allow-wheel]")
+        targetEl.closest(
+          "select, textarea, [data-allow-wheel], .leaflet-container"
+        )
       ) {
         return;
       }
@@ -361,7 +369,8 @@ export default function LandingExplorer({
   const wilayahByName = useMemo(() => {
     const map = new Map();
     for (const w of effectiveWilayah) {
-      if (w.nama) map.set(w.nama, w);
+      const canonical = canonicalizeProvinceName(w?.nama);
+      if (canonical) map.set(canonical, w);
     }
     return map;
   }, [effectiveWilayah]);
@@ -373,18 +382,27 @@ export default function LandingExplorer({
   );
 
   const wilayahOptions = useMemo(() => {
-    const set = new Set(effectiveWilayah.map((w) => w.nama).filter(Boolean));
-    for (const item of verifiedLaporan) {
-      if (item.wilayah) set.add(item.wilayah);
+    const set = new Set(INDONESIA_PROVINCE_NAMES);
+    for (const w of effectiveWilayah) {
+      const canonical = canonicalizeProvinceName(w?.nama);
+      if (canonical) set.add(canonical);
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    for (const item of verifiedLaporan) {
+      const canonical = canonicalizeProvinceName(item?.wilayah);
+      if (canonical) set.add(canonical);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
   }, [effectiveWilayah, verifiedLaporan]);
 
   const filteredLaporan = useMemo(() => {
+    const canonicalAppliedWilayah =
+      appliedFilters.wilayah !== "semua"
+        ? canonicalizeProvinceName(appliedFilters.wilayah)
+        : "";
     return verifiedLaporan.filter((item) => {
       if (
-        appliedFilters.wilayah !== "semua" &&
-        item.wilayah !== appliedFilters.wilayah
+        canonicalAppliedWilayah &&
+        canonicalizeProvinceName(item.wilayah) !== canonicalAppliedWilayah
       ) {
         return false;
       }
@@ -443,26 +461,66 @@ export default function LandingExplorer({
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  function focusProvinceOnMap(provName) {
+    if (!provName || provName === "semua") {
+      setFocusTarget((prev) => ({
+        resetIndonesia: true,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      return;
+    }
+
+    const canonical = canonicalizeProvinceName(provName);
+    const meta = findProvinceMeta(canonical);
+    if (meta?.bounds) {
+      setFocusTarget((prev) => ({
+        bounds: meta.bounds,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+      return;
+    }
+
+    const w = wilayahByName.get(canonical);
+    if (w && isValidCoordinatePair(w.centerLat, w.centerLng)) {
+      setFocusTarget((prev) => ({
+        lat: w.centerLat,
+        lng: w.centerLng,
+        zoom: 9,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    }
+  }
+
   function handleApplyFilter(e) {
     e.preventDefault();
+    const nextWilayah =
+      draftWilayah === "semua"
+        ? "semua"
+        : canonicalizeProvinceName(draftWilayah);
     setAppliedFilters({
       startDate: draftStartDate,
       endDate: draftEndDate,
-      wilayah: draftWilayah,
+      wilayah: nextWilayah,
       status: draftStatus,
     });
-    if (draftWilayah !== "semua") {
-      const w = wilayahByName.get(draftWilayah);
-      if (w && isValidCoordinatePair(w.centerLat, w.centerLng)) {
-        setFocusTarget((prev) => ({
-          lat: w.centerLat,
-          lng: w.centerLng,
-          zoom: 9,
-          seq: (prev?.seq ?? 0) + 1,
-        }));
-      }
-    }
+    focusProvinceOnMap(nextWilayah);
     scrollToMapSection();
+  }
+
+  function handleSelectProvinceFromMap(prov) {
+    const canonical = canonicalizeProvinceName(prov);
+    const currentCanonical =
+      appliedFilters.wilayah === "semua"
+        ? "semua"
+        : canonicalizeProvinceName(appliedFilters.wilayah);
+    const nextWilayah = canonical === currentCanonical ? "semua" : canonical;
+
+    setDraftWilayah(nextWilayah);
+    setAppliedFilters((prev) => ({
+      ...prev,
+      wilayah: nextWilayah,
+    }));
+    focusProvinceOnMap(nextWilayah);
   }
 
   function handleResetFilter() {
@@ -476,6 +534,7 @@ export default function LandingExplorer({
       wilayah: "semua",
       status: "semua",
     });
+    focusProvinceOnMap("semua");
   }
 
   function handleFocusReportOnMap(item) {
@@ -805,7 +864,10 @@ export default function LandingExplorer({
                 focusTarget={focusTarget}
                 allowedBasemaps={LANDING_BASEMAPS}
                 showActionControls={false}
-                scrollWheelZoom={false}
+                scrollWheelZoom={true}
+                selectedProvince={appliedFilters.wilayah}
+                onSelectProvince={handleSelectProvinceFromMap}
+                fotoByLaporanId={fotoByLaporanId}
                 heightClass="h-95 sm:h-105 lg:h-[min(54dvh,450px)]"
               />
             ) : (
@@ -941,6 +1003,8 @@ export default function LandingExplorer({
                             <img
                               src={berita.gambarUrl}
                               alt={berita.judul}
+                              loading="lazy"
+                              decoding="async"
                               className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                             />
                           ) : (

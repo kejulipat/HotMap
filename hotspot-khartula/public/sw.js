@@ -2,9 +2,10 @@
 // Menyimpan tile peta GIS & aset statis publik di browser Cache Storage
 // agar kunjungan ulang berlangsung instan tanpa menyentuh sesi/auth/API Supabase.
 
-const TILE_CACHE = "hotmap-tiles-v1";
-const ASSET_CACHE = "hotmap-assets-v1";
+const TILE_CACHE = "hotmap-tiles-v2";
+const ASSET_CACHE = "hotmap-assets-v2";
 const MAX_TILE_ENTRIES = 250;
+const MAX_ASSET_ENTRIES = 120;
 
 const TILE_HOST_PATTERNS = [
   "tile.openstreetmap.org",
@@ -16,10 +17,16 @@ function isMapTileRequest(url) {
   return TILE_HOST_PATTERNS.some((host) => url.hostname.endsWith(host));
 }
 
-function isCacheableStaticAsset(url, isLocalhost) {
+function isImmutableStaticAsset(url, isLocalhost) {
+  if (url.origin !== self.location.origin) return false;
+  if (url.pathname.startsWith("/geo/")) return true;
+  if (!isLocalhost && url.pathname.startsWith("/_next/static/")) return true;
+  return false;
+}
+
+function isSwrStaticAsset(url, isLocalhost) {
   if (url.origin !== self.location.origin) return false;
   if (url.pathname.startsWith("/images/")) return true;
-  if (!isLocalhost && url.pathname.startsWith("/_next/static/")) return true;
   if (!isLocalhost && url.pathname.startsWith("/_next/image")) return true;
   return false;
 }
@@ -76,41 +83,85 @@ self.addEventListener("fetch", (event) => {
   // 1. Tile Peta GIS -> Cache-First (instan untuk pengguna yang kembali membuka peta)
   if (isMapTileRequest(url)) {
     event.respondWith(
-      caches.open(TILE_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
+      caches
+        .open(TILE_CACHE)
+        .then(async (cache) => {
+          const cached = await cache.match(request);
+          if (cached) return cached;
 
-        const networkRes = await fetch(request);
-        if (networkRes && (networkRes.ok || networkRes.type === "opaque")) {
-          cache.put(request, networkRes.clone());
-          trimCache(TILE_CACHE, MAX_TILE_ENTRIES);
-        }
-        return networkRes;
-      })
+          const networkRes = await fetch(request);
+          if (networkRes && (networkRes.ok || networkRes.type === "opaque")) {
+            event.waitUntil(
+              cache
+                .put(request, networkRes.clone())
+                .then(() => trimCache(TILE_CACHE, MAX_TILE_ENTRIES))
+                .catch(() => {})
+            );
+          }
+          return networkRes;
+        })
+        .catch(() => Response.error())
     );
     return;
   }
 
-  // 2. Gambar & aset statis lokal -> Stale-While-Revalidate / Cache-First
   const isLocalhost =
     self.location.hostname === "localhost" ||
     self.location.hostname === "127.0.0.1";
 
-  if (isCacheableStaticAsset(url, isLocalhost)) {
+  // 2. Chunk statis Next.js & data TopoJSON /geo/ -> Cache-First (immutable, tanpa revalidasi ulang)
+  if (isImmutableStaticAsset(url, isLocalhost)) {
     event.respondWith(
-      caches.open(ASSET_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
-        const networkPromise = fetch(request)
-          .then((networkRes) => {
-            if (networkRes && networkRes.ok) {
-              cache.put(request, networkRes.clone());
-            }
-            return networkRes;
-          })
-          .catch(() => cached);
+      caches
+        .open(ASSET_CACHE)
+        .then(async (cache) => {
+          const cached = await cache.match(request);
+          if (cached) return cached;
 
-        return cached || networkPromise;
-      })
+          const networkRes = await fetch(request);
+          if (networkRes && networkRes.ok) {
+            event.waitUntil(
+              cache
+                .put(request, networkRes.clone())
+                .then(() => trimCache(ASSET_CACHE, MAX_ASSET_ENTRIES))
+                .catch(() => {})
+            );
+          }
+          return networkRes;
+        })
+        .catch(() => Response.error())
+    );
+    return;
+  }
+
+  // 3. Gambar lokal & optimasi gambar -> Stale-While-Revalidate
+  if (isSwrStaticAsset(url, isLocalhost)) {
+    event.respondWith(
+      caches
+        .open(ASSET_CACHE)
+        .then(async (cache) => {
+          const cached = await cache.match(request);
+          const networkPromise = fetch(request)
+            .then((networkRes) => {
+              if (networkRes && networkRes.ok) {
+                event.waitUntil(
+                  cache
+                    .put(request, networkRes.clone())
+                    .then(() => trimCache(ASSET_CACHE, MAX_ASSET_ENTRIES))
+                    .catch(() => {})
+                );
+              }
+              return networkRes;
+            })
+            .catch(() => cached || Response.error());
+
+          if (cached) {
+            event.waitUntil(networkPromise);
+            return cached;
+          }
+          return networkPromise;
+        })
+        .catch(() => Response.error())
     );
   }
 });
