@@ -165,7 +165,6 @@
   .hm-ember-dot,
   .hm-fire-glow-overlay,
   .hm-flame-flicker,
-  .hm-spin-reverse,
   .hm-priority-pulse-kritis,
   .hm-priority-pulse-tinggi,
   .hm-priority-pulse-sedang,
@@ -236,15 +235,6 @@
   65% {
     opacity: 0.94;
     transform: scale(0.95);
-  }
-}
-
-@keyframes hmSpinReverse {
-  from {
-    transform: rotate(360deg);
-  }
-  to {
-    transform: rotate(0deg);
   }
 }
 
@@ -319,10 +309,6 @@
 
 .hm-flame-flicker {
   animation: hmFlameFlicker 2.1s ease-in-out infinite;
-}
-
-.hm-spin-reverse {
-  animation: hmSpinReverse 1.25s linear infinite;
 }
 
 /* Kontrak CSS Skala Prioritas Daerah untuk Marker & Klaster Peta GIS */

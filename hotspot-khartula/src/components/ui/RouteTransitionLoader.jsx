@@ -4,12 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import StepLoadingOverlay from "@/components/ui/StepLoadingOverlay";
 
-const TRANSITION_STEPS = [
-  "Memproses navigasi halaman...",
-  "Memuat data laporan & peta GIS...",
-  "Menyiapkan tampilan operasional...",
-];
-
+const SHOW_DELAY_MS = 250;
 const SAFETY_TIMEOUT_MS = 6000;
 
 export default function RouteTransitionLoader() {
@@ -92,8 +87,8 @@ export default function RouteTransitionLoader() {
   return (
     <StepLoadingOverlay
       fullscreen
-      title="Memuat HotMap"
-      steps={TRANSITION_STEPS}
+      title="Memuat HotMap..."
+      delayMs={SHOW_DELAY_MS}
     />
   );
 }
